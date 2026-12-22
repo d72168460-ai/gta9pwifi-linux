@@ -12,17 +12,19 @@ jobs:
 
       - name: Install build dependencies
         run: |
-          sudo dpkg --add-architecture arm64
           sudo apt-get update
           sudo apt-get install -y git build-essential gcc-aarch64-linux-gnu bc bison flex \
           libssl-dev libncurses-dev cpio gzip xz-utils debootstrap qemu-user-static \
-          abootimg mkbootimg device-tree-compiler busybox-static:arm64
+          abootimg mkbootimg device-tree-compiler wget
+          sudo wget -q https://busybox.net -O /usr/local/bin/busybox-arm64-tmp || true
+          sudo wget -q https://github.com -O /usr/local/bin/busybox-arm64
+          sudo chmod +x /usr/local/bin/busybox-arm64
 
       - name: Fix busybox and run build scripts
         run: |
           find . -name "*.sh" -exec chmod +x {} +
-          find . -name "*.sh" -exec sed -i 's|$(command -v busybox)|/bin/busybox|g' {} +
-          find . -name "*.sh" -exec sed -i 's|which busybox|echo /bin/busybox|g' {} +
+          find . -name "*.sh" -exec sed -i 's|$(command -v busybox)|/usr/local/bin/busybox-arm64|g' {} +
+          find . -name "*.sh" -exec sed -i 's|which busybox|echo /usr/local/bin/busybox-arm64|g' {} +
           ls -la
           ls -la scripts/ || true
           for s in build-kernel.sh build-boot-images.sh build-rootfs.sh build.sh; do
