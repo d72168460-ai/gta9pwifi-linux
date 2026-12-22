@@ -1,0 +1,43 @@
+name: Build Tab A9+ Linux Odin TAR
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo dpkg --add-architecture arm64
+          sudo apt-get update
+          sudo apt-get install -y git build-essential gcc-aarch64-linux-gnu bc bison flex \
+          libssl-dev libncurses-dev cpio gzip xz-utils debootstrap qemu-user-static \
+          abootimg mkbootimg device-tree-compiler busybox-static:arm64
+
+      - name: Fix busybox architecture in build script
+        run: |
+          sed -i 's|$(command -v busybox)|/bin/busybox|g' build-boot-images.sh || true
+          sed -i 's|which busybox|echo /bin/busybox|g' build-boot-images.sh || true
+
+      - name: Make scripts executable and build
+        run: |
+          chmod +x *.sh
+          ./build-kernel.sh
+          ./build-boot-images.sh
+          sudo ./build-rootfs.sh
+
+      - name: Pack Odin TAR archive
+        run: |
+          tar -H ustar -c *.img > gta9pwifi_linux_odin.tar
+
+      - name: Upload ready files
+        uses: actions/upload-artifact@v4
+        with:
+          name: Tab-A9-Plus-Linux-Odin
+          path: |
+            gta9pwifi_linux_odin.tar
+            *.img
