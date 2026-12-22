@@ -10,22 +10,41 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Setup ccache
+        uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: ${{ github.sha }}
+
       - name: Install build dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y git build-essential clang lld llvm gcc-aarch64-linux-gnu bc bison flex \
           libssl-dev libncurses-dev cpio gzip xz-utils debootstrap qemu-user-binfmt \
-          mkbootimg device-tree-compiler wget python3
+          mkbootimg device-tree-compiler wget python3 ccache
           sudo wget -q https://github.com -O /usr/local/bin/busybox-arm64
           sudo chmod +x /usr/local/bin/busybox-arm64
 
-      - name: Fix busybox and run build scripts
+      - name: Fix DTB path and busybox
         run: |
           find . -name "*.sh" -exec chmod +x {} +
           find . -name "*.sh" -exec sed -i 's|$(command -v busybox)|/usr/local/bin/busybox-arm64|g' {} +
           find . -name "*.sh" -exec sed -i 's|which busybox|echo /usr/local/bin/busybox-arm64|g' {} +
-          ls -la
-          ls -la scripts/ || true
+          cat << 'EOF' > fix_dtb.py
+          import glob, shutil, os
+          for f in glob.glob("scripts/*.sh") + glob.glob("*.sh"):
+              txt = open(f).read()
+              if "sm6375-samsung-gta9pwifi.dtb" in txt:
+                  txt = txt.replace(
+                      "sm6375-samsung-gta9pwifi.dtb",
+                      "$(find work -name '*gta9p*.dtb' | head -n 1)"
+                  )
+                  open(f, "w").write(txt)
+          EOF
+          python3 fix_dtb.py
+
+      - name: Run build scripts
+        run: |
+          export PATH="/usr/lib/ccache:$PATH"
           for s in build-kernel.sh build-boot-images.sh build-rootfs.sh build.sh; do
             if [ -f "./$s" ]; then sudo "./$s"; fi
             if [ -f "./scripts/$s" ]; then sudo "./scripts/$s"; fi
@@ -44,4 +63,3 @@ jobs:
           path: |
             gta9pwifi_linux_odin.tar
             *.img
-
