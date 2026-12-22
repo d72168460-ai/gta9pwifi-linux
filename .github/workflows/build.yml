@@ -5,7 +5,7 @@ on:
 
 jobs:
   build:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -14,8 +14,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y git build-essential clang lld llvm gcc-aarch64-linux-gnu bc bison flex \
-          libssl-dev libncurses-dev cpio gzip xz-utils debootstrap qemu-user-static \
-          abootimg mkbootimg device-tree-compiler wget
+          libssl-dev libncurses-dev cpio gzip xz-utils debootstrap qemu-user-binfmt \
+          mkbootimg device-tree-compiler wget python3
           sudo wget -q https://github.com -O /usr/local/bin/busybox-arm64
           sudo chmod +x /usr/local/bin/busybox-arm64
 
@@ -44,3 +44,4 @@ jobs:
           path: |
             gta9pwifi_linux_odin.tar
             *.img
+
