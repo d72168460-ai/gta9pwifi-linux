@@ -14,7 +14,7 @@ jobs:
         uses: hendrikmuhs/ccache-action@v1.2
         with:
           key: gta9p-linux-ccache
-          save-always: true
+          save: true
 
       - name: Install build dependencies
         run: |
@@ -30,7 +30,9 @@ jobs:
           find . -name "*.sh" -exec chmod +x {} +
           find . -name "*.sh" -exec sed -i 's|$(command -v busybox)|/usr/local/bin/busybox-arm64|g' {} +
           find . -name "*.sh" -exec sed -i 's|which busybox|echo /usr/local/bin/busybox-arm64|g' {} +
-          find . -name "*.sh" -exec sed -i 's|qcom/sm6375-samsung-gta9pwifi.dtb|qcom/sm6375-samsung-gta9pwifi*.dtb|g' {} +
+          find . -name "*.sh" -exec sed -i 's|qcom/sm6375-samsung-gta9pwifi.dtb|qcom/sm6375-samsung-gta9pwifi-f13307.dtb|g' {} +
+          find . -name "*.sh" -exec sed -i 's|qcom/sm6375-samsung-gta9pwifi-f13307.dtb|dtbs|g' {} +
+          find . -name "*.sh" -exec sed -i 's|/boot/dts/dtbs|/boot/dts/qcom/sm6375-samsung-gta9pwifi-f13307.dtb|g' {} +
 
       - name: Run build scripts
         run: |
