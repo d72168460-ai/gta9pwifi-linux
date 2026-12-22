@@ -5,7 +5,7 @@ on:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -18,20 +18,22 @@ jobs:
           libssl-dev libncurses-dev cpio gzip xz-utils debootstrap qemu-user-static \
           abootimg mkbootimg device-tree-compiler busybox-static:arm64
 
-      - name: Fix busybox architecture in build script
+      - name: Fix busybox and run build scripts
         run: |
-          sed -i 's|$(command -v busybox)|/bin/busybox|g' build-boot-images.sh || true
-          sed -i 's|which busybox|echo /bin/busybox|g' build-boot-images.sh || true
-
-      - name: Make scripts executable and build
-        run: |
-          chmod +x *.sh
-          ./build-kernel.sh
-          ./build-boot-images.sh
-          sudo ./build-rootfs.sh
+          find . -name "*.sh" -exec chmod +x {} +
+          find . -name "*.sh" -exec sed -i 's|$(command -v busybox)|/bin/busybox|g' {} +
+          find . -name "*.sh" -exec sed -i 's|which busybox|echo /bin/busybox|g' {} +
+          ls -la
+          ls -la scripts/ || true
+          for s in build-kernel.sh build-boot-images.sh build-rootfs.sh build.sh; do
+            if [ -f "./$s" ]; then sudo "./$s"; fi
+            if [ -f "./scripts/$s" ]; then sudo "./scripts/$s"; fi
+          done
 
       - name: Pack Odin TAR archive
         run: |
+          find . -name "*.img" -exec cp {} . \; || true
+          ls -la
           tar -H ustar -c *.img > gta9pwifi_linux_odin.tar
 
       - name: Upload ready files
