@@ -13,7 +13,8 @@ jobs:
       - name: Setup ccache
         uses: hendrikmuhs/ccache-action@v1.2
         with:
-          key: ${{ github.sha }}
+          key: gta9p-linux-ccache
+          save-always: true
 
       - name: Install build dependencies
         run: |
@@ -24,23 +25,12 @@ jobs:
           sudo wget -q https://github.com -O /usr/local/bin/busybox-arm64
           sudo chmod +x /usr/local/bin/busybox-arm64
 
-      - name: Fix DTB path and busybox
+      - name: Fix DTB name and busybox
         run: |
           find . -name "*.sh" -exec chmod +x {} +
           find . -name "*.sh" -exec sed -i 's|$(command -v busybox)|/usr/local/bin/busybox-arm64|g' {} +
           find . -name "*.sh" -exec sed -i 's|which busybox|echo /usr/local/bin/busybox-arm64|g' {} +
-          cat << 'EOF' > fix_dtb.py
-          import glob, shutil, os
-          for f in glob.glob("scripts/*.sh") + glob.glob("*.sh"):
-              txt = open(f).read()
-              if "sm6375-samsung-gta9pwifi.dtb" in txt:
-                  txt = txt.replace(
-                      "sm6375-samsung-gta9pwifi.dtb",
-                      "$(find work -name '*gta9p*.dtb' | head -n 1)"
-                  )
-                  open(f, "w").write(txt)
-          EOF
-          python3 fix_dtb.py
+          find . -name "*.sh" -exec sed -i 's|sm6375-samsung-gta9pwifi.dtb|sm6375-samsung-gta9pwifi-f13307.dtb|g' {} +
 
       - name: Run build scripts
         run: |
