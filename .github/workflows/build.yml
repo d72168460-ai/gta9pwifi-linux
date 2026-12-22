@@ -13,10 +13,9 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y git build-essential gcc-aarch64-linux-gnu bc bison flex \
+          sudo apt-get install -y git build-essential clang lld llvm gcc-aarch64-linux-gnu bc bison flex \
           libssl-dev libncurses-dev cpio gzip xz-utils debootstrap qemu-user-static \
           abootimg mkbootimg device-tree-compiler wget
-          sudo wget -q https://busybox.net -O /usr/local/bin/busybox-arm64-tmp || true
           sudo wget -q https://github.com -O /usr/local/bin/busybox-arm64
           sudo chmod +x /usr/local/bin/busybox-arm64
 
