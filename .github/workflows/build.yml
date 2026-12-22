@@ -5,27 +5,28 @@ on:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup ccache
-        uses: hendrikmuhs/ccache-action@v1.2
+      - name: Cache compiled kernel work directory
+        id: kernel-cache
+        uses: actions/cache@v4
         with:
-          key: gta9p-linux-ccache
-          save: true
+          path: work
+          key: gta9p-kernel-work-v1
 
       - name: Install build dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y git build-essential clang lld llvm gcc-aarch64-linux-gnu bc bison flex \
-          libssl-dev libncurses-dev cpio gzip xz-utils debootstrap qemu-user-binfmt \
-          mkbootimg device-tree-compiler wget python3 ccache
+          libssl-dev libncurses-dev cpio gzip xz-utils debootstrap debian-archive-keyring \
+          qemu-user-binfmt mkbootimg device-tree-compiler wget python3 dosfstools e2fsprogs
           sudo wget -q https://github.com -O /usr/local/bin/busybox-arm64
           sudo chmod +x /usr/local/bin/busybox-arm64
 
-      - name: Fix DTB copy and busybox
+      - name: Fix scripts and busybox
         run: |
           find . -name "*.sh" -exec chmod +x {} +
           find . -name "*.sh" -exec sed -i 's|$(command -v busybox)|/usr/local/bin/busybox-arm64|g' {} +
@@ -34,10 +35,15 @@ jobs:
           find . -name "*.sh" -exec sed -i 's|qcom/sm6375-samsung-gta9pwifi-f13307.dtb|dtbs|g' {} +
           find . -name "*.sh" -exec sed -i 's|/boot/dts/dtbs|/boot/dts/qcom/sm6375-samsung-gta9pwifi-f13307.dtb|g' {} +
 
-      - name: Run build scripts
+      - name: Build Kernel (skip if cached)
+        if: steps.kernel-cache.outputs.cache-hit != 'true'
         run: |
-          export PATH="/usr/lib/ccache:$PATH"
-          for s in build-kernel.sh build-boot-images.sh build-rootfs.sh build.sh; do
+          if [ -f "./build-kernel.sh" ]; then ./build-kernel.sh; fi
+          if [ -f "./scripts/build-kernel.sh" ]; then ./scripts/build-kernel.sh; fi
+
+      - name: Build Boot Images and RootFS
+        run: |
+          for s in build-boot-images.sh build-rootfs.sh build.sh; do
             if [ -f "./$s" ]; then sudo "./$s"; fi
             if [ -f "./scripts/$s" ]; then sudo "./scripts/$s"; fi
           done
@@ -45,7 +51,7 @@ jobs:
       - name: Pack Odin TAR archive
         run: |
           find . -name "*.img" -exec cp {} . \; || true
-          ls -la
+          ls -lh *.img
           tar -H ustar -c *.img > gta9pwifi_linux_odin.tar
 
       - name: Upload ready files
