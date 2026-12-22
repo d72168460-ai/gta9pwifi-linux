@@ -25,12 +25,12 @@ jobs:
           sudo wget -q https://github.com -O /usr/local/bin/busybox-arm64
           sudo chmod +x /usr/local/bin/busybox-arm64
 
-      - name: Fix DTB name and busybox
+      - name: Fix DTB copy and busybox
         run: |
           find . -name "*.sh" -exec chmod +x {} +
           find . -name "*.sh" -exec sed -i 's|$(command -v busybox)|/usr/local/bin/busybox-arm64|g' {} +
           find . -name "*.sh" -exec sed -i 's|which busybox|echo /usr/local/bin/busybox-arm64|g' {} +
-          find . -name "*.sh" -exec sed -i 's|sm6375-samsung-gta9pwifi.dtb|sm6375-samsung-gta9pwifi-f13307.dtb|g' {} +
+          find . -name "*.sh" -exec sed -i 's|qcom/sm6375-samsung-gta9pwifi.dtb|qcom/sm6375-samsung-gta9pwifi*.dtb|g' {} +
 
       - name: Run build scripts
         run: |
