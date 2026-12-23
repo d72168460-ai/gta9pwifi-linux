@@ -10,9 +10,9 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Cache compiled kernel work directory
+      - name: Restore compiled kernel cache
         id: kernel-cache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: work
           key: gta9p-kernel-work-v3
@@ -23,7 +23,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y git build-essential clang lld llvm gcc-aarch64-linux-gnu bc bison flex \
           libssl-dev libncurses-dev cpio gzip xz-utils debootstrap debian-archive-keyring \
-          qemu-user-binfmt mkbootimg device-tree-compiler wget python3 dosfstools e2fsprogs
+          qemu-user-binfmt mkbootimg python3-gki device-tree-compiler wget python3 dosfstools e2fsprogs
           mkdir -p /tmp/bb-build && cd /tmp/bb-build
           apt-get source busybox
           cd busybox-*
@@ -34,7 +34,6 @@ jobs:
           sudo cp busybox /usr/local/bin/busybox-arm64
           sudo chmod +x /usr/local/bin/busybox-arm64
           cd /tmp && sudo rm -rf /tmp/bb-build
-          file /usr/local/bin/busybox-arm64
           file /usr/local/bin/busybox-arm64 | grep -q "ARM aarch64"
 
       - name: Fix scripts and DTB generation
@@ -68,6 +67,13 @@ jobs:
         run: |
           if [ -f "./build-kernel.sh" ]; then ./build-kernel.sh; fi
           if [ -f "./scripts/build-kernel.sh" ]; then ./scripts/build-kernel.sh; fi
+
+      - name: Save compiled kernel cache immediately
+        if: steps.kernel-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: work
+          key: gta9p-kernel-work-v3
 
       - name: Build Boot Images and RootFS
         run: |
