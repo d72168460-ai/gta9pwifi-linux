@@ -23,7 +23,7 @@ jobs:
           sudo apt-get install -y git build-essential clang lld llvm gcc-aarch64-linux-gnu bc bison flex \
           libssl-dev libncurses-dev cpio gzip xz-utils debootstrap debian-archive-keyring \
           qemu-user-binfmt mkbootimg device-tree-compiler wget python3 dosfstools e2fsprogs
-          sudo debootstrap --arch=arm64 --foreign --components=main,universe --include=busybox-static noble /tmp/arm64-sys
+          sudo debootstrap --arch=arm64 --foreign --include=busybox-static bookworm /tmp/arm64-sys
           BB_BIN=$(sudo find /tmp/arm64-sys -name "busybox" -type f | head -n 1)
           sudo cp "$BB_BIN" /usr/local/bin/busybox-arm64
           sudo chmod +x /usr/local/bin/busybox-arm64
