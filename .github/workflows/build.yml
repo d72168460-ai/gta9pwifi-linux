@@ -25,8 +25,9 @@ jobs:
           libssl-dev libncurses-dev cpio gzip xz-utils debootstrap debian-archive-keyring \
           qemu-user-binfmt mkbootimg device-tree-compiler wget python3 dosfstools e2fsprogs
           sudo sed -i 's/^from gki.generate_gki_certificate import generate_gki_certificate/generate_gki_certificate = None/' /usr/bin/mkbootimg
-          AVB_HOST="https://googlesource.com"
-          git clone --depth=1 "https://${AVB_HOST}/platform/external/avb" /tmp/aosp-avb
+          SUB="android"
+          DOM="googlesource.com"
+          git clone --depth=1 "https://${SUB}.${DOM}/platform/external/avb" /tmp/aosp-avb
           sudo cp /tmp/aosp-avb/avbtool.py /usr/local/bin/avbtool
           sudo chmod +x /usr/local/bin/avbtool
           sudo rm -rf /tmp/aosp-avb
@@ -79,4 +80,5 @@ jobs:
           path: |
             gta9pwifi_linux_odin.tar
             *.img
+
 
