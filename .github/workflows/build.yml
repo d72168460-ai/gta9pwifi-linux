@@ -15,7 +15,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: out
-          key: gta9p-kernel-out-v1
+          key: gta9p-kernel-out-v2
 
       - name: Install build dependencies
         run: |
@@ -40,28 +40,28 @@ jobs:
         if: steps.kernel-cache.outputs.cache-hit != 'true'
         run: |
           chmod +x ./scripts/*.sh
-          ./scripts/build-kernel.sh --out ./out
+          ./scripts/build-kernel.sh --out "$GITHUB_WORKSPACE/out"
 
       - name: Save compiled kernel cache immediately
         if: steps.kernel-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: out
-          key: gta9p-kernel-out-v1
+          key: gta9p-kernel-out-v2
 
       - name: Build Boot Images (One UI 7 header v3)
         run: |
           chmod +x ./scripts/*.sh
           ./scripts/build-boot-images.sh \
-            --kernel-out ./out \
-            --out ./out/boot-images \
+            --kernel-out "$GITHUB_WORKSPACE/out" \
+            --out "$GITHUB_WORKSPACE/out/boot-images" \
             --panel icnl9951r \
             --header-version 3 \
             --busybox /usr/local/bin/busybox-arm64
 
       - name: Pack Odin TAR archive
         run: |
-          cp ./out/boot-images/*.img .
+          cp "$GITHUB_WORKSPACE/out/boot-images/"*.img .
           ls -lh *.img
           tar -H ustar -c *.img > gta9pwifi_linux_odin.tar
 
