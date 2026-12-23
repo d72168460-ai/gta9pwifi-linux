@@ -24,6 +24,7 @@ jobs:
           sudo apt-get install -y git build-essential clang lld llvm gcc-aarch64-linux-gnu bc bison flex \
           libssl-dev libncurses-dev cpio gzip xz-utils debootstrap debian-archive-keyring \
           qemu-user-binfmt mkbootimg device-tree-compiler wget python3 dosfstools e2fsprogs
+          sudo sed -i 's/^from gki.generate_gki_certificate import generate_gki_certificate/generate_gki_certificate = None/' /usr/bin/mkbootimg
           mkdir -p /tmp/bb-build && cd /tmp/bb-build
           apt-get source busybox
           cd busybox-*
