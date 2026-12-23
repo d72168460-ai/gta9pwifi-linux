@@ -23,7 +23,9 @@ jobs:
           sudo apt-get install -y git build-essential clang lld llvm gcc-aarch64-linux-gnu bc bison flex \
           libssl-dev libncurses-dev cpio gzip xz-utils debootstrap debian-archive-keyring \
           qemu-user-binfmt mkbootimg device-tree-compiler wget python3 dosfstools e2fsprogs
-          sudo wget -q https://githubusercontent.com -O /usr/local/bin/busybox-arm64
+          wget -q http://ubuntu.com -O /tmp/busybox.deb
+          dpkg-deb -x /tmp/busybox.deb /tmp/busybox-extract
+          sudo cp /tmp/busybox-extract/bin/busybox /usr/local/bin/busybox-arm64
           sudo chmod +x /usr/local/bin/busybox-arm64
           file /usr/local/bin/busybox-arm64
 
