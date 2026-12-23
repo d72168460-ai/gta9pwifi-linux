@@ -15,15 +15,16 @@ jobs:
         uses: actions/cache@v4
         with:
           path: work
-          key: gta9p-kernel-work-v2
+          key: gta9p-kernel-work-v3
 
       - name: Install build dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y git build-essential clang lld llvm gcc-aarch64-linux-gnu bc bison flex \
           libssl-dev libncurses-dev cpio gzip xz-utils debootstrap debian-archive-keyring \
-          qemu-user-binfmt mkbootimg device-tree-compiler wget python3 dosfstools e2fsprogs
-          sudo wget -q https://github.com -O /usr/local/bin/busybox-arm64
+          qemu-user-binfmt mkbootimg device-tree-compiler wget python3 dosfstools e2fsprogs busybox-static
+          sudo cp /bin/busybox /usr/local/bin/busybox-arm64 || true
+          sudo wget -q https://busybox.net -O /usr/local/bin/busybox-arm64 || true
           sudo chmod +x /usr/local/bin/busybox-arm64
 
       - name: Fix scripts and DTB generation
@@ -41,11 +42,12 @@ jobs:
                   for line in lines:
                       if "make" in line and "sm6375-samsung-gta9pwifi.dtb" in line:
                           line = line.replace("qcom/sm6375-samsung-gta9pwifi.dtb", "DTC_FLAGS=-@ dtbs")
-                      elif "sm6375-samsung-gta9pwifi.dtb" in line and ("cp " in line or "DTB" in line or "[" in line):
-                          new_lines.append('mkdir -p work/build-kernel/arch/arm64/boot/dts/qcom')
+                      elif "sm6375-samsung-gta9pwifi.dtb" in line and ("cp " in line or "[" in line):
+                          new_lines.append('TARGET_DTB="work/build-kernel/arch/arm64/boot/dts/qcom/sm6375-samsung-gta9pwifi.dtb"')
+                          new_lines.append('mkdir -p "$(dirname "$TARGET_DTB")"')
                           new_lines.append('FOUND_DTB=$(find work -name "*gta9p*.dtb" 2>/dev/null | head -n 1)')
                           new_lines.append('if [ -z "$FOUND_DTB" ]; then FOUND_DTB=$(find work -name "sm6375*.dtb" 2>/dev/null | head -n 1); fi')
-                          new_lines.append('if [ -n "$FOUND_DTB" ]; then cp "$FOUND_DTB" work/build-kernel/arch/arm64/boot/dts/qcom/sm6375-samsung-gta9pwifi.dtb; fi')
+                          new_lines.append('if [ -n "$FOUND_DTB" ] && [ "$(realpath "$FOUND_DTB")" != "$(realpath -m "$TARGET_DTB")" ]; then cp -f "$FOUND_DTB" "$TARGET_DTB"; fi')
                       new_lines.append(line)
                   open(path, "w").write("\n".join(new_lines) + "\n")
           EOF
@@ -66,7 +68,7 @@ jobs:
 
       - name: Pack Odin TAR archive
         run: |
-          find . -name "*.img" -exec cp {} . \; || true
+          find . -maxdepth 3 -name "*.img" -exec cp -n {} . \; || true
           ls -lh *.img
           tar -H ustar -c *.img > gta9pwifi_linux_odin.tar
 
