@@ -19,18 +19,23 @@ jobs:
 
       - name: Install build dependencies
         run: |
+          sudo sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/ubuntu.sources
           sudo apt-get update
           sudo apt-get install -y git build-essential clang lld llvm gcc-aarch64-linux-gnu bc bison flex \
           libssl-dev libncurses-dev cpio gzip xz-utils debootstrap debian-archive-keyring \
           qemu-user-binfmt mkbootimg device-tree-compiler wget python3 dosfstools e2fsprogs
-          sudo debootstrap --arch=arm64 --download-only --include=busybox-static bookworm /tmp/arm64-sys
-          BB_DEB=$(sudo find /tmp/arm64-sys -name "busybox-static*.deb" | head -n 1)
-          sudo dpkg-deb -x "$BB_DEB" /tmp/bb-extract
-          BB_BIN=$(find /tmp/bb-extract -name "busybox" -type f | head -n 1)
-          sudo cp "$BB_BIN" /usr/local/bin/busybox-arm64
+          mkdir -p /tmp/bb-build && cd /tmp/bb-build
+          apt-get source busybox
+          cd busybox-*
+          make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- defconfig
+          sed -i 's/# CONFIG_STATIC is not set/CONFIG_STATIC=y/' .config
+          sed -i 's/CONFIG_TC=y/# CONFIG_TC is not set/' .config
+          make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j$(nproc) busybox
+          sudo cp busybox /usr/local/bin/busybox-arm64
           sudo chmod +x /usr/local/bin/busybox-arm64
-          sudo rm -rf /tmp/arm64-sys /tmp/bb-extract
+          cd /tmp && sudo rm -rf /tmp/bb-build
           file /usr/local/bin/busybox-arm64
+          file /usr/local/bin/busybox-arm64 | grep -q "ARM aarch64"
 
       - name: Fix scripts and DTB generation
         run: |
