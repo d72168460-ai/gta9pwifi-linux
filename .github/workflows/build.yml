@@ -15,9 +15,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y debootstrap qemu-user-static binfmt-support e2fsprogs tar xz-utils
 
-      - name: Create 10GB Debian Bookworm ARM64 image
+      - name: Create 9GB Debian Bookworm ARM64 image
         run: |
-          truncate -s 10G debian-rootfs.ext4
+          truncate -s 9G debian-rootfs.ext4
           mkfs.ext4 -F -L DEBIAN_ROOT debian-rootfs.ext4
           mkdir -p /tmp/rootfs
           sudo mount -o loop debian-rootfs.ext4 /tmp/rootfs
