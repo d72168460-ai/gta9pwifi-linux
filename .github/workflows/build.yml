@@ -19,12 +19,23 @@ jobs:
 
       - name: Install build dependencies
         run: |
+          sudo dpkg --add-architecture arm64
+          sudo sed -i 's/^Types: deb$/Types: deb\nArchitectures: amd64/' /etc/apt/sources.list.d/ubuntu.sources
+          cat << 'EOF' | sudo tee /etc/apt/sources.list.d/ubuntu-arm64.sources
+          Types: deb
+          URIs: http://ubuntu.com
+          Suites: noble noble-updates
+          Components: main universe
+          Architectures: arm64
+          Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+          EOF
           sudo apt-get update
           sudo apt-get install -y git build-essential clang lld llvm gcc-aarch64-linux-gnu bc bison flex \
           libssl-dev libncurses-dev cpio gzip xz-utils debootstrap debian-archive-keyring \
           qemu-user-binfmt mkbootimg device-tree-compiler wget python3 dosfstools e2fsprogs
-          wget -q http://ubuntu.com -O /tmp/busybox.deb
-          dpkg-deb -x /tmp/busybox.deb /tmp/busybox-extract
+          cd /tmp
+          apt-get download busybox-static:arm64
+          dpkg-deb -x busybox-static_*_arm64.deb /tmp/busybox-extract
           sudo cp /tmp/busybox-extract/bin/busybox /usr/local/bin/busybox-arm64
           sudo chmod +x /usr/local/bin/busybox-arm64
           file /usr/local/bin/busybox-arm64
