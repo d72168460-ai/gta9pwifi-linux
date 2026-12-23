@@ -1,84 +1,56 @@
-name: Build Tab A9+ Linux Odin TAR
+name: Build Debian RootFS for Tab A9+
 
 on:
   workflow_dispatch:
 
 jobs:
-  build:
+  build-rootfs:
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Restore compiled kernel cache
-        id: kernel-cache
-        uses: actions/cache/restore@v4
-        with:
-          path: out
-          key: gta9p-kernel-out-v2
-
-      - name: Install build dependencies
+      - name: Install debootstrap and qemu
         run: |
-          sudo sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/ubuntu.sources
           sudo apt-get update
-          sudo apt-get install -y git build-essential clang lld llvm gcc-aarch64-linux-gnu bc bison flex \
-          libssl-dev libncurses-dev cpio gzip xz-utils debootstrap debian-archive-keyring \
-          qemu-user-binfmt mkbootimg device-tree-compiler wget python3 dosfstools e2fsprogs
-          sudo sed -i 's/^from gki.generate_gki_certificate import generate_gki_certificate/generate_gki_certificate = None/' /usr/bin/mkbootimg
-          SUB="android"
-          DOM="googlesource.com"
-          git clone --depth=1 "https://${SUB}.${DOM}/platform/external/avb" /tmp/aosp-avb
-          sudo cp /tmp/aosp-avb/avbtool.py /usr/local/bin/avbtool
-          sudo chmod +x /usr/local/bin/avbtool
-          sudo rm -rf /tmp/aosp-avb
-          avbtool version
-          mkdir -p /tmp/bb-build && cd /tmp/bb-build
-          apt-get source busybox
-          cd busybox-*
-          make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- defconfig
-          sed -i 's/# CONFIG_STATIC is not set/CONFIG_STATIC=y/' .config
-          sed -i 's/CONFIG_TC=y/# CONFIG_TC is not set/' .config
-          make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j$(nproc) busybox
-          sudo cp busybox /usr/local/bin/busybox-arm64
-          sudo chmod +x /usr/local/bin/busybox-arm64
-          cd /tmp && sudo rm -rf /tmp/bb-build
-          file /usr/local/bin/busybox-arm64 | grep -q "ARM aarch64"
+          sudo apt-get install -y debootstrap qemu-user-static binfmt-support e2fsprogs tar xz-utils
 
-      - name: Build Kernel (skip if cached)
-        if: steps.kernel-cache.outputs.cache-hit != 'true'
+      - name: Create 10GB Debian Bookworm ARM64 image
         run: |
-          chmod +x ./scripts/*.sh
-          ./scripts/build-kernel.sh --out "$GITHUB_WORKSPACE/out"
+          truncate -s 10G debian-rootfs.ext4
+          mkfs.ext4 -F -L DEBIAN_ROOT debian-rootfs.ext4
+          mkdir -p /tmp/rootfs
+          sudo mount -o loop debian-rootfs.ext4 /tmp/rootfs
 
-      - name: Save compiled kernel cache immediately
-        if: steps.kernel-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: out
-          key: gta9p-kernel-out-v2
+          sudo debootstrap --arch=arm64 --foreign bookworm /tmp/rootfs
+          sudo cp /usr/bin/qemu-aarch64-static /tmp/rootfs/usr/bin/
+          sudo chroot /tmp/rootfs /debootstrap/debootstrap --second-stage
 
-      - name: Build Boot Images (One UI 7 header v3)
+          sudo chroot /tmp/rootfs /bin/bash -c "
+            export DEBIAN_FRONTEND=noninteractive
+            echo 'gta9pwifi' > /etc/hostname
+            echo '127.0.1.1 gta9pwifi' >> /etc/hosts
+            apt-get update
+            apt-get install -y sudo systemd-sysv network-manager net-tools iproute2 iputils-ping openssh-server wget curl nano git ca-certificates dbus-x11
+            echo 'root:root' | chpasswd
+            sed -i 's/#PermitRootLogin prohibit-password/PermitRootLogin yes/' /etc/ssh/sshd_config
+            systemctl enable NetworkManager ssh
+          "
+
+          sudo mkdir -p /tmp/rootfs/root/gta9pwifi-linux
+          sudo cp -r ./* /tmp/rootfs/root/gta9pwifi-linux/
+          sudo rm -f /tmp/rootfs/usr/bin/qemu-aarch64-static
+
+          sudo umount /tmp/rootfs
+          e2fsck -fy debian-rootfs.ext4
+
+      - name: Compress image for fast download
         run: |
-          chmod +x ./scripts/*.sh
-          ./scripts/build-boot-images.sh \
-            --kernel-out "$GITHUB_WORKSPACE/out" \
-            --out "$GITHUB_WORKSPACE/out/boot-images" \
-            --panel icnl9951r \
-            --header-version 3 \
-            --busybox /usr/local/bin/busybox-arm64
+          tar -Sczf debian-rootfs.ext4.tar.gz debian-rootfs.ext4
+          ls -lh debian-rootfs.ext4.tar.gz
 
-      - name: Pack Odin TAR archive
-        run: |
-          cp "$GITHUB_WORKSPACE/out/boot-images/"*.img .
-          ls -lh *.img
-          tar -H ustar -c *.img > gta9pwifi_linux_odin.tar
-
-      - name: Upload ready files
+      - name: Upload RootFS artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Tab-A9-Plus-Linux-Odin
-          path: |
-            gta9pwifi_linux_odin.tar
-            *.img
-
-
+          name: Tab-A9-Plus-Debian-RootFS
+          path: debian-rootfs.ext4.tar.gz
