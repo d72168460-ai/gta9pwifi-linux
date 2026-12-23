@@ -15,7 +15,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: work
-          key: gta9p-kernel-work-v1
+          key: gta9p-kernel-work-v2
 
       - name: Install build dependencies
         run: |
@@ -26,14 +26,30 @@ jobs:
           sudo wget -q https://github.com -O /usr/local/bin/busybox-arm64
           sudo chmod +x /usr/local/bin/busybox-arm64
 
-      - name: Fix scripts and busybox
+      - name: Fix scripts and DTB generation
         run: |
           find . -name "*.sh" -exec chmod +x {} +
           find . -name "*.sh" -exec sed -i 's|$(command -v busybox)|/usr/local/bin/busybox-arm64|g' {} +
           find . -name "*.sh" -exec sed -i 's|which busybox|echo /usr/local/bin/busybox-arm64|g' {} +
-          find . -name "*.sh" -exec sed -i 's|qcom/sm6375-samsung-gta9pwifi.dtb|qcom/sm6375-samsung-gta9pwifi-f13307.dtb|g' {} +
-          find . -name "*.sh" -exec sed -i 's|qcom/sm6375-samsung-gta9pwifi-f13307.dtb|dtbs|g' {} +
-          find . -name "*.sh" -exec sed -i 's|/boot/dts/dtbs|/boot/dts/qcom/sm6375-samsung-gta9pwifi-f13307.dtb|g' {} +
+          cat << 'EOF' > fix_build.py
+          import glob
+          for path in glob.glob("*.sh") + glob.glob("scripts/*.sh"):
+              txt = open(path).read()
+              if "sm6375-samsung-gta9pwifi.dtb" in txt:
+                  lines = txt.splitlines()
+                  new_lines = []
+                  for line in lines:
+                      if "make" in line and "sm6375-samsung-gta9pwifi.dtb" in line:
+                          line = line.replace("qcom/sm6375-samsung-gta9pwifi.dtb", "DTC_FLAGS=-@ dtbs")
+                      elif "sm6375-samsung-gta9pwifi.dtb" in line and ("cp " in line or "DTB" in line or "[" in line):
+                          new_lines.append('mkdir -p work/build-kernel/arch/arm64/boot/dts/qcom')
+                          new_lines.append('FOUND_DTB=$(find work -name "*gta9p*.dtb" 2>/dev/null | head -n 1)')
+                          new_lines.append('if [ -z "$FOUND_DTB" ]; then FOUND_DTB=$(find work -name "sm6375*.dtb" 2>/dev/null | head -n 1); fi')
+                          new_lines.append('if [ -n "$FOUND_DTB" ]; then cp "$FOUND_DTB" work/build-kernel/arch/arm64/boot/dts/qcom/sm6375-samsung-gta9pwifi.dtb; fi')
+                      new_lines.append(line)
+                  open(path, "w").write("\n".join(new_lines) + "\n")
+          EOF
+          python3 fix_build.py
 
       - name: Build Kernel (skip if cached)
         if: steps.kernel-cache.outputs.cache-hit != 'true'
