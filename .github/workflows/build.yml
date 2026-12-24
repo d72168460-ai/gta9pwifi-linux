@@ -12,13 +12,14 @@ jobs:
 
       - name: Download offline XFCE and Onboard packages for arm64
         run: |
-          mkdir -p /tmp/xfce_pkg/debs
+          mkdir -p /tmp/xfce_pkg
           sudo apt-get update
-          sudo apt-get install -y mmdebstrap
+          sudo apt-get install -y mmdebstrap qemu-user-binfmt debian-archive-keyring
+          MIRROR="http://debian.org"
           sudo mmdebstrap --architectures=arm64 --variant=apt \
             --include=xorg,xfce4,xfce4-goodies,lightdm,lightdm-gtk-greeter,onboard,dbus-x11,network-manager-gnome,mesa-vulkan-drivers,libgl1-mesa-dri \
-            bookworm /tmp/xfce_pkg/rootfs.tar.zst http://debian.org
-          tar -czf "$GITHUB_WORKSPACE/xfce-offline.tar.gz" -C /tmp/xfce_pkg rootfs.tar.zst
+            bookworm /tmp/xfce_pkg/rootfs.tar.gz "$MIRROR"
+          tar -czf "$GITHUB_WORKSPACE/xfce-offline.tar.gz" -C /tmp/xfce_pkg rootfs.tar.gz
           ls -lh "$GITHUB_WORKSPACE/xfce-offline.tar.gz"
 
       - name: Upload ready offline desktop
