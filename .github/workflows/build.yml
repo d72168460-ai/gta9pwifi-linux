@@ -18,10 +18,16 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y bc bison build-essential ccache clang lld llvm \
             curl flex git libelf-dev lz4 libncurses-dev libssl-dev \
-            device-tree-compiler mkbootimg avbtool cpio python3 \
-            gcc-aarch64-linux-gnu busybox-static
-          # Скачиваем статический busybox под arm64 для initramfs
-          curl -fL "https://busybox.net" -o busybox-aarch64
+            device-tree-compiler mkbootimg cpio python3 \
+            gcc-aarch64-linux-gnu
+
+          if ! command -v avbtool >/dev/null 2>&1; then
+            curl -fL "https://googlesource.com" | base64 -d > avbtool
+            chmod +x avbtool
+            sudo mv avbtool /usr/local/bin/avbtool
+          fi
+
+          curl -fL "https://github.com" -o busybox-aarch64
           chmod +x busybox-aarch64
 
       - name: Build Kernel, DTBs and Modules
