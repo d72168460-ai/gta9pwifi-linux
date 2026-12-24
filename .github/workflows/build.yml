@@ -66,9 +66,7 @@ jobs:
           &spi0 {
           	status = "okay";
 
-          	chipone_tddi@0 {
-          		status = "disabled";
-          	};
+          	/delete-node/ touchscreen@0;
 
           	touchscreen@0 {
           		compatible = "jadard,jd9366tp";
