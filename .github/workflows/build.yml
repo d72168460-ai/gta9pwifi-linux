@@ -74,7 +74,7 @@ jobs:
           		spi-max-frequency = <9600000>;
           		interrupt-parent = <&tlmm>;
           		interrupts = <22 IRQ_TYPE_EDGE_FALLING>;
-          		reset-gpios = <&tlmm 21 GPIO_ACTIVE_LOW>;
+          		reset-gpios = <&tlmm 21 GPIO_ACTIVE_HIGH>;
           	};
           };
           EOF
