@@ -1,11 +1,14 @@
-name: Build Tab A9+ Linux Odin TAR
+name: Build SM-X210 Linux Boot Image
 
 on:
   workflow_dispatch:
+  push:
+    branches: [ main, master ]
 
 jobs:
   build:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -13,26 +16,54 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y git build-essential clang lld llvm gcc-aarch64-linux-gnu bc bison flex libssl-dev libncurses-dev cpio gzip xz-utils wget python3
+          sudo apt-get install -y bc bison build-essential ccache curl flex \
+            git gnupg gperf imagemagick lib32ncurses-dev lib32readline-dev \
+            lib32z1-dev libelf-dev liblz4-tool libncurses5-dev libsdl1.2-dev \
+            libssl-dev libxml2 libxml2-utils lzop pngcrush rsync schedtool \
+            squashfs-tools xsltproc zip zlib1g-dev gcc-aarch64-linux-gnu \
+            device-tree-compiler android-tools-mkbootimg
 
-      - name: Generate Kbuild and build chipone_tddi.ko
+      - name: Configure Kernel (ARM64)
+        env:
+          ARCH: arm64
+          CROSS_COMPILE: aarch64-linux-gnu-
         run: |
-          cd "$GITHUB_WORKSPACE/kernel/drivers/chipone_tddi"
-          OBJS=$(ls *.c | sed 's/\.c$/.o/' | tr '\n' ' ')
-          echo "obj-m += chipone_tddi.o" > Kbuild
-          echo "chipone_tddi-y := $OBJS" >> Kbuild
-          echo "ccflags-y += -I\$(src)" >> Kbuild
-          cat Kbuild
-          cd "$GITHUB_WORKSPACE"
-          chmod +x ./scripts/*.sh
-          ./scripts/build-kernel.sh --out "$GITHUB_WORKSPACE/out"
-          mkdir -p /tmp/ts_only
-          find "$GITHUB_WORKSPACE/out" -name "chipone_tddi.ko" -exec cp {} /tmp/ts_only/ \;
-          ls -lh /tmp/ts_only/
-          tar -czf "$GITHUB_WORKSPACE/chipone-ko.tar.gz" -C /tmp/ts_only .
+          # Укажи здесь имя defconfig из arch/arm64/configs/ твоего репозитория
+          make defconfig gta9pwifi.config || make sm6375_defconfig || make defconfig
+          # Включаем драйвер Jadard JD9366TP в ядро
+          ./scripts/config --enable CONFIG_TOUCHSCREEN_JADARD
+          ./scripts/config --enable CONFIG_TOUCHSCREEN_JADARD_DEBUG
+          make olddefconfig
 
-      - name: Upload chipone_tddi.ko
+      - name: Build Kernel Image and DTBs
+        env:
+          ARCH: arm64
+          CROSS_COMPILE: aarch64-linux-gnu-
+        run: |
+          make -j$(nproc) Image.gz dtbs
+
+      - name: Pack boot.img
+        run: |
+          # Находим собранный DTB для gta9pwifi и склеиваем с Image.gz
+          DTB_FILE=$(find arch/arm64/boot/dts/ -name "*gta9pwifi*.dtb" | head -n 1)
+          cat arch/arm64/boot/Image.gz "$DTB_FILE" > Image.gz-dtb
+
+          # Создаём пустой ramdisk, если не используется initramfs
+          mkdir -p empty_ramdisk
+          (cd empty_ramdisk && find . | cpio -o -H newc | gzip > ../ramdisk.cpio.gz)
+
+          # Собираем boot.img под параметры SM6375 (header v2/v4 в зависимости от загрузчика)
+          mkbootimg \
+            --kernel Image.gz-dtb \
+            --ramdisk ramdisk.cpio.gz \
+            --cmdline "console=ttyMSM0,115200n8 earlycon root=/dev/mmcblk1p1 rootwait rw" \
+            --base 0x00000000 \
+            --pagesize 4096 \
+            --header_version 2 \
+            -o boot.img
+
+      - name: Upload boot.img artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Tab-A9-Plus-Chipone-KO
-          path: chipone-ko.tar.gz
+          name: gta9pwifi-linux-boot
+          path: boot.img
