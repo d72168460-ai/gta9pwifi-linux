@@ -173,7 +173,7 @@ VB_ARGS=(
   --dtb_offset 0x01f00000
   --vendor_cmdline "console=null console=tty0 fbcon=font:TER16x32 arm-smmu.disable_bypass=0 clk_ignore_unused pd_ignore_unused loglevel=7 bootconfig root=LABEL=${ROOT_LABEL} rw"
   --dtb "$DTB"
-  --vendor_ramdisk "$WORK/vendor_ramdisk00"
+  --vendor_ramdisk "$WORK/initramfs.cpio.gz"
   --vendor_boot "$OUT_DIR/vendor_boot.img"
 )
 if [ "$HEADER_VER" -eq 4 ]; then
