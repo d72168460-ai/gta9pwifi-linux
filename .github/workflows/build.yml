@@ -381,7 +381,7 @@ jobs:
           	jd_write_reg_single(ts, JD9366TP_REG_RTC_CONFIG, 0x00);
           	jd_write_reg_single(ts, JD9366TP_REG_AFE_SCAN_CTRL, 0x00);
           	jd_write_reg_single(ts, JD9366TP_REG_DMA_BYTE_MODE, 0x01);
-          	jd_write_reg_single(ts, JD_MEM_ADDR_ERAM, 0x00);
+          	jd_write_reg_single(ts, JD9366TP_MEM_ADDR_ERAM, 0x00);
           	jd_write_reg_single(ts, JD9366TP_REG_WDT_CONFIG, 0x00);
           	jd_write_reg_single(ts, JD9366TP_REG_CPU_CLK_STOP, 0x02);
           	jd_write_reg_single(ts, JD9366TP_REG_PRAM_PROG, 0x01);
