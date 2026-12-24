@@ -10,30 +10,24 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Restore compiled kernel cache
-        uses: actions/cache/restore@v4
-        with:
-          path: out
-          key: gta9p-kernel-out-v2
-
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential clang lld llvm gcc-aarch64-linux-gnu bc bison flex libssl-dev
+          sudo apt-get install -y git build-essential clang lld llvm gcc-aarch64-linux-gnu bc bison flex libssl-dev libncurses-dev cpio gzip xz-utils wget python3
 
-      - name: Build chipone_tddi.ko with generated Kbuild
+      - name: Generate Kbuild and build chipone_tddi.ko
         run: |
-          KBUILD_DIR=$(find "$GITHUB_WORKSPACE/out" -name "Module.symvers" -exec dirname {} \; | head -n 1)
-          echo "Found KBUILD_DIR: $KBUILD_DIR"
           cd "$GITHUB_WORKSPACE/kernel/drivers/chipone_tddi"
           OBJS=$(ls *.c | sed 's/\.c$/.o/' | tr '\n' ' ')
           echo "obj-m += chipone_tddi.o" > Kbuild
           echo "chipone_tddi-y := $OBJS" >> Kbuild
           echo "ccflags-y += -I\$(src)" >> Kbuild
           cat Kbuild
-          make -C "$KBUILD_DIR" M="$PWD" ARCH=arm64 LLVM=1 -j$(nproc) modules || make -C "$KBUILD_DIR" M="$PWD" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j$(nproc) modules
+          cd "$GITHUB_WORKSPACE"
+          chmod +x ./scripts/*.sh
+          ./scripts/build-kernel.sh --out "$GITHUB_WORKSPACE/out"
           mkdir -p /tmp/ts_only
-          cp *.ko /tmp/ts_only/
+          find "$GITHUB_WORKSPACE/out" -name "chipone_tddi.ko" -exec cp {} /tmp/ts_only/ \;
           ls -lh /tmp/ts_only/
           tar -czf "$GITHUB_WORKSPACE/chipone-ko.tar.gz" -C /tmp/ts_only .
 
