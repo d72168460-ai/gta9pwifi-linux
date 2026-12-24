@@ -1,4 +1,4 @@
-name: Fast Build Jadard Touch Driver & DTB
+name: Build Jadard v2 Awake Driver
 
 on:
   workflow_dispatch:
@@ -67,7 +67,7 @@ jobs:
           	status = "okay";
           	/delete-node/ touchscreen@0;
 
-              touchscreen@0 {
+          	touchscreen@0 {
           		compatible = "jadard,jd9366tp";
           		reg = <0>;
           		spi-max-frequency = <10000000>;
@@ -91,6 +91,7 @@ jobs:
           #include <linux/of.h>
           #include <linux/mutex.h>
           #include <linux/slab.h>
+          #include <linux/workqueue.h>
 
           #define JD_MAX_TOUCH_POINTS		10
           #define JD_TOUCH_DATA_SIZE		64
@@ -119,7 +120,9 @@ jobs:
           	struct spi_device *spi;
           	struct input_dev *input;
           	struct gpio_desc *reset_gpio;
+          	struct delayed_work init_work;
           	struct mutex lock;
+          	int retries;
           	u32 x_max;
           	u32 y_max;
           	u32 coord_addr;
@@ -181,14 +184,12 @@ jobs:
 
           	return ret;
           }
-
           static int jd_enter_backdoor(struct jd9366tp_ts *ts)
           {
           	u8 cmd[5] = { 0xF2, 0xAA, 0xF0, 0x0F, 0x55 };
           	u8 val = 0x68;
-          	int ret;
+          	int ret = jd_bus_write(ts, cmd, sizeof(cmd), &val, 1);
 
-          	ret = jd_bus_write(ts, cmd, sizeof(cmd), &val, 1);
           	if (!ret)
           		ts->backdoor = true;
           	return ret;
@@ -198,13 +199,13 @@ jobs:
           {
           	u8 cmd[5] = { 0xF2, 0xAA, 0x88, 0x00, 0x00 };
           	u8 val = 0x00;
-          	int ret;
+          	int ret = jd_bus_write(ts, cmd, sizeof(cmd), &val, 1);
 
-          	ret = jd_bus_write(ts, cmd, sizeof(cmd), &val, 1);
           	if (!ret)
           		ts->backdoor = false;
           	return ret;
           }
+
           static int jd_write_reg_single(struct jd9366tp_ts *ts, u32 addr, u8 val)
           {
           	u8 cmd[7];
@@ -218,7 +219,6 @@ jobs:
           		cmd[5] = 0x03;
           		return jd_bus_write(ts, cmd, 6, &val, 1);
           	}
-
           	cmd[0] = 0xF2;
           	cmd[1] = (addr >> 24) & 0xFF;
           	cmd[2] = (addr >> 16) & 0xFF;
@@ -242,7 +242,6 @@ jobs:
           		cmd[5] = 0x03;
           		return jd_bus_write(ts, cmd, 6, buf, len);
           	}
-
           	cmd[0] = 0xF2;
           	cmd[1] = (addr >> 24) & 0xFF;
           	cmd[2] = (addr >> 16) & 0xFF;
@@ -266,7 +265,6 @@ jobs:
           		cmd[5] = 0x03;
           		return jd_bus_read(ts, cmd, 6, buf, len);
           	}
-
           	cmd[0] = 0xF3;
           	cmd[1] = (addr >> 24) & 0xFF;
           	cmd[2] = (addr >> 16) & 0xFF;
@@ -291,10 +289,7 @@ jobs:
           	if (i == 40) {
           		dev_warn(&ts->spi->dev, "section info ready timeout (got 0x%04x)\n",
           			 (rbuf[1] << 8) | rbuf[0]);
-          		ts->coord_addr = JD9366TP_MEM_ADDR_ERAM + 0x200;
-          		ts->coord_len = 56;
-          		ts->fw_ready = true;
-          		return 0;
+          		return -ETIMEDOUT;
           	}
 
           	ret = jd_read_reg_multi(ts, JD9366TP_MEM_ADDR_ERAM + 216, rbuf, 8);
@@ -369,18 +364,11 @@ jobs:
           	u8 move_num;
 
           	for (i = 0; i < ARRAY_SIZE(fw_names); i++) {
-          		if (request_firmware(&fw, fw_names[i], &ts->spi->dev) == 0) {
-          			dev_info(&ts->spi->dev, "loaded firmware: %s (%zu bytes)\n",
-          				 fw_names[i], fw->size);
+          		if (request_firmware(&fw, fw_names[i], &ts->spi->dev) == 0)
           			break;
-          		}
           	}
-
-          	if (!fw) {
-          		dev_warn(&ts->spi->dev, "no external firmware .bin found\n");
-          		jd_exit_backdoor(ts);
-          		return jd_read_section_info(ts);
-          	}
+          	if (!fw)
+          		return -ENOENT;
 
           	jd_enter_backdoor(ts);
           	jd_write_reg_single(ts, JD9366TP_REG_RTC_CONFIG, 0x00);
@@ -395,7 +383,6 @@ jobs:
 
           	if (fw->size > 16 && fw->data[3] != 0xFF) {
           		move_num = (fw->data[3] - 2) / 12;
-          		dev_info(&ts->spi->dev, "Jadard move_num = %u\n", move_num);
           		for (i = 0; i < move_num; i++) {
           			int off = 5 + i * 12;
           			u32 fl_st = (fw->data[off + 1] << 16) | (fw->data[off + 2] << 8) | fw->data[off + 3];
@@ -406,7 +393,6 @@ jobs:
           			if (fl_st + fl_len <= fw->size) {
           				ret = jd_write_pram_block(ts, mem_st, fw->data + fl_st, fl_len);
           				if (ret) {
-          					dev_err(&ts->spi->dev, "PRAM write failed at block %d\n", i);
           					release_firmware(fw);
           					return ret;
           				}
@@ -425,6 +411,29 @@ jobs:
           	msleep(20);
 
           	return jd_read_section_info(ts);
+          }
+
+          static void jd9366tp_init_work(struct work_struct *work)
+          {
+          	struct jd9366tp_ts *ts = container_of(work, struct jd9366tp_ts, init_work.work);
+          	u8 id_buf[2] = { 0 };
+          	u16 chip_id;
+
+          	jd_enter_backdoor(ts);
+          	jd_read_reg_multi(ts, JD9366TP_REG_CHIP_ID2, id_buf, 2);
+          	chip_id = (id_buf[1] << 8) | id_buf[0];
+
+          	if (chip_id != JD9366TP_CHIP_ID && ts->retries < 15) {
+          		ts->retries++;
+          		dev_info(&ts->spi->dev, "Jadard waiting for panel power (try %d, ID=0x%04x)\n",
+          			 ts->retries, chip_id);
+          		schedule_delayed_work(&ts->init_work, msecs_to_jiffies(1000));
+          		return;
+          	}
+
+          	dev_info(&ts->spi->dev, "Jadard chip awake! ID = 0x%04x\n", chip_id);
+          	if (jd_load_firmware(ts) == 0)
+          		dev_info(&ts->spi->dev, "Jadard firmware active and ready!\n");
           }
 
           static irqreturn_t jd9366tp_irq_handler(int irq, void *dev_id)
@@ -470,8 +479,6 @@ jobs:
           static int jd9366tp_probe(struct spi_device *spi)
           {
           	struct jd9366tp_ts *ts;
-          	u8 id_buf[2] = { 0 };
-          	u16 chip_id;
           	int ret;
 
           	ts = devm_kzalloc(&spi->dev, sizeof(*ts), GFP_KERNEL);
@@ -487,36 +494,20 @@ jobs:
           	ts->x_max = 1200;
           	ts->y_max = 1920;
           	mutex_init(&ts->lock);
+          	INIT_DELAYED_WORK(&ts->init_work, jd9366tp_init_work);
           	spi_set_drvdata(spi, ts);
+
           	spi->bits_per_word = 8;
-          	spi->mode = SPI_MODE_1;
+          	spi->mode = SPI_MODE_0;
           	ret = spi_setup(spi);
           	if (ret)
           		return ret;
 
           	ts->reset_gpio = devm_gpiod_get_optional(&spi->dev, "reset", GPIOD_OUT_LOW);
-          	if (IS_ERR(ts->reset_gpio))
-          		return PTR_ERR(ts->reset_gpio);
-
-          	if (ts->reset_gpio) {
-          		gpiod_set_value_cansleep(ts->reset_gpio, 0);
-          		msleep(10);
-          		gpiod_set_value_cansleep(ts->reset_gpio, 1);
-          		msleep(5);
-          		gpiod_set_value_cansleep(ts->reset_gpio, 0);
-          		msleep(15);
-          	}
-
-          	jd_enter_backdoor(ts);
-          	ret = jd_read_reg_multi(ts, JD9366TP_REG_CHIP_ID2, id_buf, 2);
-          	chip_id = (id_buf[1] << 8) | id_buf[0];
-          	dev_info(&spi->dev, "Jadard probe: read ID = 0x%04x (expected 0x%04x, ret=%d)\n",
-          		 chip_id, JD9366TP_CHIP_ID, ret);
-
-          	ret = jd_load_firmware(ts);
-          	if (ret) {
-          		dev_err(&spi->dev, "Jadard init failed: %d\n", ret);
-          		return ret;
+          	if (IS_ERR(ts->reset_gpio)) {
+          		dev_warn(&spi->dev, "reset gpio busy/managed by panel (%ld), continuing\n",
+          			 PTR_ERR(ts->reset_gpio));
+          		ts->reset_gpio = NULL;
           	}
 
           	ts->input = devm_input_allocate_device(&spi->dev);
@@ -545,8 +536,15 @@ jobs:
           			return ret;
           	}
 
-          	dev_info(&spi->dev, "Jadard JD9366TP touchscreen registered successfully\n");
+          	schedule_delayed_work(&ts->init_work, msecs_to_jiffies(2000));
           	return 0;
+          }
+
+          static void jd9366tp_remove(struct spi_device *spi)
+          {
+          	struct jd9366tp_ts *ts = spi_get_drvdata(spi);
+
+          	cancel_delayed_work_sync(&ts->init_work);
           }
 
           static const struct of_device_id jd9366tp_of_match[] = {
@@ -568,6 +566,7 @@ jobs:
           		.of_match_table = jd9366tp_of_match,
           	},
           	.probe = jd9366tp_probe,
+          	.remove = jd9366tp_remove,
           	.id_table = jd9366tp_id,
           };
           module_spi_driver(jd9366tp_driver);
@@ -611,7 +610,7 @@ jobs:
       - name: Upload Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: jadard-jd9366tp-support
+          name: jadard-v2-awake
           path: |
             out/jadard_jd9366tp_spi.ko
             out/sm6375-samsung-gta9pwifi-jd9366tp.dtb
