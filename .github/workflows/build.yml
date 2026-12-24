@@ -79,3 +79,23 @@ jobs:
           path: |
             gta9pwifi_linux_odin.tar
             *.img
+            - name: Bundle kernel modules and offline Wi-Fi packages
+        run: |
+          mkdir -p /tmp/pkg_bundle/modules /tmp/pkg_bundle/debs
+          cp -r "$GITHUB_WORKSPACE/out/"* /tmp/pkg_bundle/modules/ 2>/dev/null || true
+          sudo dpkg --add-architecture arm64
+          sudo apt-get update
+          cd /tmp/pkg_bundle/debs
+          apt-get download $(apt-cache depends --recurse --no-recommends --no-suggests --no-conflicts --no-breaks --no-replaces --no-enhances \
+            qrtr-tools:arm64 protection-domain-mapper:arm64 rmtfs:arm64 tqftpserv:arm64 | grep "^\w" | sort -u) || true
+          tar -czf "$GITHUB_WORKSPACE/wifi-and-modules.tar.gz" -C /tmp/pkg_bundle .
+          ls -lh "$GITHUB_WORKSPACE/wifi-and-modules.tar.gz"
+
+      - name: Upload ready files
+        uses: actions/upload-artifact@v4
+        with:
+          name: Tab-A9-Plus-Linux-Odin
+          path: |
+            gta9pwifi_linux_odin.tar
+            *.img
+            wifi-and-modules.tar.gz
