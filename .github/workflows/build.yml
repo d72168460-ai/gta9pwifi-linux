@@ -575,7 +575,8 @@ jobs:
           KVER="7.3.8"
           KURL=$(grep -Eo 'https://[^"'\'' ]+linux-[^"'\'' ]+\.tar\.(xz|gz)' scripts/build-kernel.sh | head -n 1 | sed "s/\${KVER}/7.3.8/g; s/\$KVER/7.3.8/g")
           curl -fL "$KURL" -o work/linux.tar.xz
-          KSRC="$PWD/work/linux-${KVER}"
+          tar -xaf work/linux.tar.xz -C work
+          KSRC=$(find "$PWD/work" -maxdepth 1 -type d -name "linux-*" | head -n 1)
           KBUILD="$PWD/work/build-kernel"
 
           for p in kernel/patches/*.patch; do
