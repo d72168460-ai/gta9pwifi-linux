@@ -584,12 +584,6 @@ jobs:
 
           cp dts/sm6375-samsung-gta9pwifi.dts "$KSRC/arch/arm64/boot/dts/qcom/"
           cp dts/sm6375-samsung-gta9pwifi-jd9366tp.dts "$KSRC/arch/arm64/boot/dts/qcom/"
-
-          make -C "$KSRC" O="$KBUILD" ARCH=arm64 LLVM=1 defconfig
-
-          	ts->fw_ready = true;
-          	dev_info(&ts->spi->dev, "section ready: coord_addr=0x%08x len=%u\n",
-          		 ts->coord_addr, ts->coord_len);
           make -C "$KSRC" O="$KBUILD" ARCH=arm64 LLVM=1 defconfig
           "$KSRC/scripts/kconfig/merge_config.sh" -m -O "$KBUILD" "$KBUILD/.config" kernel/config/gta9pwifi.config
           make -C "$KSRC" O="$KBUILD" ARCH=arm64 LLVM=1 olddefconfig
