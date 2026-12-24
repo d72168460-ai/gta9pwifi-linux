@@ -22,13 +22,18 @@ jobs:
             gcc-aarch64-linux-gnu
 
           if ! command -v avbtool >/dev/null 2>&1; then
-            curl -fL "https://googlesource.com" | base64 -d > avbtool
-            chmod +x avbtool
-            sudo mv avbtool /usr/local/bin/avbtool
+            git clone --depth 1 https://googlesource.com /tmp/avb
+            chmod +x /tmp/avb/avbtool.py
+            sudo ln -sf /tmp/avb/avbtool.py /usr/local/bin/avbtool
           fi
 
-          curl -fL "https://github.com" -o busybox-aarch64
-          chmod +x busybox-aarch64
+          git clone --depth 1 --branch 1_36_1 https://busybox.net /tmp/busybox
+          make -C /tmp/busybox ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- defconfig
+          sed -i 's/# CONFIG_STATIC is not set/CONFIG_STATIC=y/' /tmp/busybox/.config
+          sed -i 's/CONFIG_TC=y/# CONFIG_TC is not set/' /tmp/busybox/.config
+          make -C /tmp/busybox ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j$(nproc)
+          cp /tmp/busybox/busybox "$PWD/busybox-aarch64"
+          chmod +x "$PWD/busybox-aarch64"
 
       - name: Build Kernel, DTBs and Modules
         run: |
