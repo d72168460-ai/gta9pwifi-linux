@@ -21,7 +21,6 @@ jobs:
             device-tree-compiler mkbootimg cpio python3 openssl \
             gcc-aarch64-linux-gnu
 
-          # Создаём совместимую заглушку avbtool (подпись AVB не нужна при отключённом vbmeta)
           cat << 'EOF' | sudo tee /usr/local/bin/avbtool >/dev/null
           #!/usr/bin/env python3
           import sys
@@ -35,19 +34,21 @@ jobs:
               sz = int(args[args.index("--partition_size") + 1])
               with open(img, "r+b") as f:
                   f.truncate(sz)
+          elif args and args[0] == "info_image":
+              print("Footer version: 1.0")
           EOF
           sudo chmod +x /usr/local/bin/avbtool
 
       - name: Build Kernel, DTBs and Modules
         run: |
           chmod +x scripts/*.sh
-          ./scripts/build-kernel.sh --out out
+          ./scripts/build-kernel.sh --out "$PWD/out"
 
       - name: Build Boot Images (One UI 7 / header v3)
         run: |
           ./scripts/build-boot-images.sh \
-            --kernel-out out \
-            --out out/boot-images \
+            --kernel-out "$PWD/out" \
+            --out "$PWD/out/boot-images" \
             --panel icnl9951r \
             --header-version 3 \
             --busybox ""
@@ -59,4 +60,3 @@ jobs:
           path: |
             out/boot-images/
             out/modules/
-
