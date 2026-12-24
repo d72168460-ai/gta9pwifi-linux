@@ -10,21 +10,29 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Download offline XFCE and Onboard packages for arm64
+      - name: Restore compiled kernel cache
+        uses: actions/cache/restore@v4
+        with:
+          path: out
+          key: gta9p-kernel-out-v2
+
+      - name: Build modules and download Xorg libinput
         run: |
-          mkdir -p /tmp/xfce_pkg
+          mkdir -p /tmp/touch_fix/lib/modules/7.3.8-gta9pwifi /tmp/touch_fix/debs
+          find "$GITHUB_WORKSPACE/out" -name "*.ko" -exec cp {} /tmp/touch_fix/lib/modules/7.3.8-gta9pwifi/ \;
+          ls -la /tmp/touch_fix/lib/modules/7.3.8-gta9pwifi/
           sudo apt-get update
           sudo apt-get install -y mmdebstrap qemu-user-static binfmt-support debian-archive-keyring
           sudo update-binfmts --enable qemu-aarch64
           HOST="deb.debian.org"
           sudo mmdebstrap --architectures=arm64 --variant=apt \
-            --include=xorg,xfce4,xfce4-goodies,lightdm,lightdm-gtk-greeter,onboard,dbus-x11,network-manager-gnome,mesa-vulkan-drivers,libgl1-mesa-dri \
-            bookworm /tmp/xfce_pkg/rootfs.tar.gz "http://${HOST}/debian"
-          tar -czf "$GITHUB_WORKSPACE/xfce-offline.tar.gz" -C /tmp/xfce_pkg rootfs.tar.gz
-          ls -lh "$GITHUB_WORKSPACE/xfce-offline.tar.gz"
+            --include=xserver-xorg-input-libinput,xserver-xorg-input-evdev,kmod \
+            bookworm /tmp/touch_fix/xorg_input.tar.gz "http://${HOST}/debian"
+          tar -czf "$GITHUB_WORKSPACE/touch-fix.tar.gz" -C /tmp/touch_fix .
+          ls -lh "$GITHUB_WORKSPACE/touch-fix.tar.gz"
 
-      - name: Upload ready offline desktop
+      - name: Upload touch fix
         uses: actions/upload-artifact@v4
         with:
-          name: Tab-A9-Plus-XFCE-Offline
-          path: xfce-offline.tar.gz
+          name: Tab-A9-Plus-Touch-Fix
+          path: touch-fix.tar.gz
