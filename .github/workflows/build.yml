@@ -16,23 +16,24 @@ jobs:
           path: out
           key: gta9p-kernel-out-v2
 
-      - name: Build modules and download Xorg libinput
+      - name: Install build dependencies
         run: |
-          mkdir -p /tmp/touch_fix/lib/modules/7.3.8-gta9pwifi /tmp/touch_fix/debs
-          find "$GITHUB_WORKSPACE/out" -name "*.ko" -exec cp {} /tmp/touch_fix/lib/modules/7.3.8-gta9pwifi/ \;
-          ls -la /tmp/touch_fix/lib/modules/7.3.8-gta9pwifi/
           sudo apt-get update
-          sudo apt-get install -y mmdebstrap qemu-user-static binfmt-support debian-archive-keyring
-          sudo update-binfmts --enable qemu-aarch64
-          HOST="deb.debian.org"
-          sudo mmdebstrap --architectures=arm64 --variant=apt \
-            --include=xserver-xorg-input-libinput,xserver-xorg-input-evdev,kmod \
-            bookworm /tmp/touch_fix/xorg_input.tar.gz "http://${HOST}/debian"
-          tar -czf "$GITHUB_WORKSPACE/touch-fix.tar.gz" -C /tmp/touch_fix .
-          ls -lh "$GITHUB_WORKSPACE/touch-fix.tar.gz"
+          sudo apt-get install -y git build-essential clang lld llvm gcc-aarch64-linux-gnu bc bison flex libssl-dev libncurses-dev
 
-      - name: Upload touch fix
+      - name: Build chipone_tddi touchscreen module
+        run: |
+          chmod +x ./scripts/*.sh
+          sed -i 's/CONFIG_TOUCHSCREEN_CHIPONE_TDDI=n/CONFIG_TOUCHSCREEN_CHIPONE_TDDI=m/g' ./scripts/build-kernel.sh
+          grep -q "CONFIG_TOUCHSCREEN_CHIPONE_TDDI" ./scripts/build-kernel.sh || sed -i '/scripts\/config/a ./scripts/config --file "$KBUILD_OUT/.config" -m TOUCHSCREEN_CHIPONE_TDDI' ./scripts/build-kernel.sh
+          ./scripts/build-kernel.sh --out "$GITHUB_WORKSPACE/out"
+          mkdir -p /tmp/ts_mod
+          find "$GITHUB_WORKSPACE/out" -iname "*chipone*" -o -iname "*cts*" -name "*.ko" -exec cp {} /tmp/ts_mod/ \;
+          ls -la /tmp/ts_mod/
+          tar -czf "$GITHUB_WORKSPACE/chipone-module.tar.gz" -C /tmp/ts_mod .
+
+      - name: Upload touchscreen module
         uses: actions/upload-artifact@v4
         with:
-          name: Tab-A9-Plus-Touch-Fix
-          path: touch-fix.tar.gz
+          name: Tab-A9-Plus-Touch-Module
+          path: chipone-module.tar.gz
