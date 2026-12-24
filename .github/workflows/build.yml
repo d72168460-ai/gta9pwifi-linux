@@ -7,29 +7,17 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
       - name: Restore compiled kernel cache
         uses: actions/cache/restore@v4
         with:
           path: out
           key: gta9p-kernel-out-v2
 
-      - name: Install build dependencies
+      - name: Pack out-of-tree touchscreen & hardware modules
         run: |
-          sudo apt-get update
-          sudo apt-get install -y git build-essential clang lld llvm gcc-aarch64-linux-gnu bc bison flex libssl-dev libncurses-dev
-
-      - name: Build chipone_tddi touchscreen module
-        run: |
-          chmod +x ./scripts/*.sh
-          sed -i 's/CONFIG_TOUCHSCREEN_CHIPONE_TDDI=n/CONFIG_TOUCHSCREEN_CHIPONE_TDDI=m/g' ./scripts/build-kernel.sh
-          grep -q "CONFIG_TOUCHSCREEN_CHIPONE_TDDI" ./scripts/build-kernel.sh || sed -i '/scripts\/config/a ./scripts/config --file "$KBUILD_OUT/.config" -m TOUCHSCREEN_CHIPONE_TDDI' ./scripts/build-kernel.sh
-          ./scripts/build-kernel.sh --out "$GITHUB_WORKSPACE/out"
           mkdir -p /tmp/ts_mod
-          find "$GITHUB_WORKSPACE/out" -iname "*chipone*" -o -iname "*cts*" -name "*.ko" -exec cp {} /tmp/ts_mod/ \;
-          ls -la /tmp/ts_mod/
+          find "$GITHUB_WORKSPACE/out/modules" -name "*.ko" -exec cp {} /tmp/ts_mod/ \;
+          ls -lh /tmp/ts_mod/
           tar -czf "$GITHUB_WORKSPACE/chipone-module.tar.gz" -C /tmp/ts_mod .
 
       - name: Upload touchscreen module
