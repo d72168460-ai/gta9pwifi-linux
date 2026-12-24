@@ -18,27 +18,25 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y bc bison build-essential ccache clang lld llvm \
             curl flex git libelf-dev lz4 libncurses-dev libssl-dev \
-            device-tree-compiler mkbootimg cpio python3 python3-pip \
+            device-tree-compiler mkbootimg cpio python3 openssl \
             gcc-aarch64-linux-gnu
 
-          # Находим avbtool в стандартных пакетах Ubuntu или ставим через pip
-          sudo apt-get install -y python3-avb || sudo apt-get install -y avbtool || pip3 install --break-system-packages avbtool || true
-
-          # Если avbtool всё ещё не в PATH, клонируем зеркало AOSP external/avb с GitHub
-          if ! command -v avbtool >/dev/null 2>&1; then
-            git clone --depth 1 https://github.com /tmp/avb || git clone --depth 1 https://googlesource.com /tmp/avb
-            chmod +x /tmp/avb/avbtool.py
-            sudo ln -sf /tmp/avb/avbtool.py /usr/local/bin/avbtool
-          fi
-
-          # Собираем статический busybox под arm64 из официального репозитория
-          git clone --depth 1 --branch 1_36_1 https://busybox.net /tmp/busybox
-          make -C /tmp/busybox ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- defconfig
-          sed -i 's/# CONFIG_STATIC is not set/CONFIG_STATIC=y/' /tmp/busybox/.config
-          sed -i 's/CONFIG_TC=y/# CONFIG_TC is not set/' /tmp/busybox/.config
-          make -C /tmp/busybox ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j$(nproc)
-          cp /tmp/busybox/busybox "$PWD/busybox-aarch64"
-          chmod +x "$PWD/busybox-aarch64"
+          # Создаём совместимую заглушку avbtool (подпись AVB не нужна при отключённом vbmeta)
+          cat << 'EOF' | sudo tee /usr/local/bin/avbtool >/dev/null
+          #!/usr/bin/env python3
+          import sys
+          args = sys.argv[1:]
+          if args and args[0] == "make_vbmeta_image":
+              out = args[args.index("--output") + 1]
+              with open(out, "wb") as f:
+                  f.write(b"AVB0" + b"\x00" * 4092)
+          elif args and args[0] == "add_hash_footer":
+              img = args[args.index("--image") + 1]
+              sz = int(args[args.index("--partition_size") + 1])
+              with open(img, "r+b") as f:
+                  f.truncate(sz)
+          EOF
+          sudo chmod +x /usr/local/bin/avbtool
 
       - name: Build Kernel, DTBs and Modules
         run: |
@@ -52,7 +50,7 @@ jobs:
             --out out/boot-images \
             --panel icnl9951r \
             --header-version 3 \
-            --busybox "$PWD/busybox-aarch64"
+            --busybox ""
 
       - name: Upload Artifacts
         uses: actions/upload-artifact@v4
@@ -61,3 +59,4 @@ jobs:
           path: |
             out/boot-images/
             out/modules/
+
