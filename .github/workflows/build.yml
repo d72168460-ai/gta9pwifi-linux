@@ -590,7 +590,7 @@ jobs:
           make -C "$KSRC" O="$KBUILD" ARCH=arm64 LLVM=1 olddefconfig
 
           make -C "$KSRC" O="$KBUILD" ARCH=arm64 LLVM=1 -j$(nproc) modules_prepare DTC_FLAGS=-@ qcom/sm6375-samsung-gta9pwifi-jd9366tp.dtb
-          make -C "$KBUILD" M="$PWD/kernel/drivers/jadard_jd9366tp" ARCH=arm64 LLVM=1 -j$(nproc) modules
+          make -C "$KBUILD" M="$PWD/kernel/drivers/jadard_jd9366tp" ARCH=arm64 LLVM=1 KBUILD_MODPOST_WARN=1 -j$(nproc) modules
 
           cp "$KBUILD/arch/arm64/boot/dts/qcom/sm6375-samsung-gta9pwifi-jd9366tp.dtb" out/
           cp kernel/drivers/jadard_jd9366tp/jadard_jd9366tp_spi.ko out/
