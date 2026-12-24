@@ -1,42 +1,44 @@
-C:\ADB>adb shell "cat /tmp/deb/root/gta9pwifi-linux/kernel/drivers/chipone_tddi/Makefile && echo '--- ARCHIVE ---'" && tar -ztf C:\ADB\chipone-module.tar.gz | findstr /i "chip cts icnl touch focal batt fs1958"
-# SPDX-License-Identifier: GPL-2.0
-# Out-of-tree build for the ChipOne ICNL9922C TDDI touchscreen driver.
-KDIR ?= /lib/modules/$(shell uname -r)/build
-PWD  := $(shell pwd)
+name: Build Tab A9+ Linux Odin TAR
 
-all:
-        $(MAKE) -C $(KDIR) M=$(PWD) modules
-clean:
-        $(MAKE) -C $(KDIR) M=$(PWD) clean
---- ARCHIVE ---
-./phy-rockchip-usbdp.ko
-./rockchip-dfi.ko
-./phy-rockchip-inno-hdmi.ko
-./cw2217_battery.ko
-./rockchip_thermal.ko
-./hid-multitouch.ko
-./pcie-rockchip-host.ko
-./snd-soc-rockchip-rt5645.ko
-./snd-soc-rockchip-i2s.ko
-./snd-soc-rockchip-spdif.ko
-./snd-soc-rockchip-sai.ko
-./phy-rockchip-pcie.ko
-./focaltech_ft8203_spi.ko
-./phy-rockchip-inno-dsidphy.ko
-./phy-rockchip-samsung-hdptx.ko
-./qcom_battmgr.ko
-./snd-soc-fs1958.ko
-./rockchip_saradc.ko
-./rockchip-cif.ko
-./snd-soc-rockchip-i2s-tdm.ko
-./rockchip-rga.ko
-./microchip.ko
-./clk-vbattb.ko
-./phy-rockchip-naneng-combphy.ko
-./sbs-battery.ko
-./max17042_battery.ko
-./spi-rockchip-sfc.ko
-./rockchipdrm.ko
-./panel_icnl9951r.ko
+on:
+  workflow_dispatch:
 
-C:\ADB>
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Restore compiled kernel cache
+        uses: actions/cache/restore@v4
+        with:
+          path: out
+          key: gta9p-kernel-out-v2
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential clang lld llvm gcc-aarch64-linux-gnu bc bison flex libssl-dev
+
+      - name: Build chipone_tddi.ko with generated Kbuild
+        run: |
+          KBUILD_DIR=$(find "$GITHUB_WORKSPACE/out" -name "Module.symvers" -exec dirname {} \; | head -n 1)
+          echo "Found KBUILD_DIR: $KBUILD_DIR"
+          cd "$GITHUB_WORKSPACE/kernel/drivers/chipone_tddi"
+          OBJS=$(ls *.c | sed 's/\.c$/.o/' | tr '\n' ' ')
+          echo "obj-m += chipone_tddi.o" > Kbuild
+          echo "chipone_tddi-y := $OBJS" >> Kbuild
+          echo "ccflags-y += -I\$(src)" >> Kbuild
+          cat Kbuild
+          make -C "$KBUILD_DIR" M="$PWD" ARCH=arm64 LLVM=1 -j$(nproc) modules || make -C "$KBUILD_DIR" M="$PWD" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j$(nproc) modules
+          mkdir -p /tmp/ts_only
+          cp *.ko /tmp/ts_only/
+          ls -lh /tmp/ts_only/
+          tar -czf "$GITHUB_WORKSPACE/chipone-ko.tar.gz" -C /tmp/ts_only .
+
+      - name: Upload chipone_tddi.ko
+        uses: actions/upload-artifact@v4
+        with:
+          name: Tab-A9-Plus-Chipone-KO
+          path: chipone-ko.tar.gz
