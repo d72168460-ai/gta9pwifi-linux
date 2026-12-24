@@ -67,10 +67,9 @@ jobs:
           	status = "okay";
           	/delete-node/ touchscreen@0;
 
-          	touchscreen@0 {
+              touchscreen@0 {
           		compatible = "jadard,jd9366tp";
           		reg = <0>;
-          		spi-cpha;
           		spi-max-frequency = <10000000>;
           		interrupt-parent = <&tlmm>;
           		interrupts = <22 IRQ_TYPE_EDGE_FALLING>;
