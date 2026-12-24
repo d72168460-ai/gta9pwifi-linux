@@ -14,7 +14,8 @@ jobs:
         run: |
           mkdir -p /tmp/xfce_pkg
           sudo apt-get update
-          sudo apt-get install -y mmdebstrap qemu-user-binfmt debian-archive-keyring
+          sudo apt-get install -y mmdebstrap qemu-user-static binfmt-support debian-archive-keyring
+          sudo update-binfmts --enable qemu-aarch64
           HOST="deb.debian.org"
           sudo mmdebstrap --architectures=arm64 --variant=apt \
             --include=xorg,xfce4,xfce4-goodies,lightdm,lightdm-gtk-greeter,onboard,dbus-x11,network-manager-gnome,mesa-vulkan-drivers,libgl1-mesa-dri \
