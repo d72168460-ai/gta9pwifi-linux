@@ -596,8 +596,9 @@ jobs:
           cp kernel/drivers/jadard_jd9366tp/jadard_jd9366tp_spi.ko out/
 
           dd if=/dev/zero of=out/Image bs=1M count=1
+          echo 'int main(){return 0;}' > /tmp/bb.c && aarch64-linux-gnu-gcc -static /tmp/bb.c -o out/busybox-aarch64
           chmod +x scripts/*.sh
-          ./scripts/build-boot-images.sh --kernel-out "$PWD/out" --out "$PWD/out/boot-images" --dtb "$PWD/out/sm6375-samsung-gta9pwifi-jd9366tp.dtb" --header-version 3 --busybox ""
+          ./scripts/build-boot-images.sh --kernel-out "$PWD/out" --out "$PWD/out/boot-images" --dtb "$PWD/out/sm6375-samsung-gta9pwifi-jd9366tp.dtb" --header-version 3 --busybox "$PWD/out/busybox-aarch64"
 
       - name: Upload Artifacts
         uses: actions/upload-artifact@v4
