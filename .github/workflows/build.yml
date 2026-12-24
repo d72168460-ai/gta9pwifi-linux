@@ -65,7 +65,6 @@ jobs:
 
           &spi0 {
           	status = "okay";
-
           	/delete-node/ touchscreen@0;
 
           	touchscreen@0 {
@@ -74,7 +73,7 @@ jobs:
           		spi-max-frequency = <9600000>;
           		interrupt-parent = <&tlmm>;
           		interrupts = <22 IRQ_TYPE_EDGE_FALLING>;
-          		reset-gpios = <&tlmm 21 GPIO_ACTIVE_HIGH>;
+          		reset-gpios = <&tlmm 21 GPIO_ACTIVE_LOW>;
           	};
           };
           EOF
@@ -93,24 +92,28 @@ jobs:
           #include <linux/mutex.h>
           #include <linux/slab.h>
 
-          #define JD_MAX_TOUCH_POINTS	10
-          #define JD_TOUCH_DATA_SIZE	64
-          #define JD_PACKET_LEN		256
+          #define JD_MAX_TOUCH_POINTS		10
+          #define JD_TOUCH_DATA_SIZE		64
+          #define JD_PACKET_LEN			2048
 
-          #define JD9366TP_CHIP_ID		0x9366
-          #define JD9366TP_REG_CHIP_ID		0x40008004
-          #define JD9366TP_REG_CPU_CLK_STOP	0x4000800C
-          #define JD9366TP_REG_PRAM_PROG		0x40008010
-          #define JD9366TP_REG_RGU_0		0x40008018
-          #define JD9366TP_REG_RTC_CONFIG		0x40008024
-          #define JD9366TP_REG_WDT_CONFIG		0x40008028
-          #define JD9366TP_REG_AFE_SCAN_CTRL	0x40008100
-          #define JD9366TP_REG_DMA_FLASH_ADDR0	0x40008200
-          #define JD9366TP_REG_DMA_BUSY		0x4000820C
-          #define JD9366TP_REG_DMA_BYTE_MODE	0x40008210
-          #define JD9366TP_REG_TCB_CLK_SET	0x40008404
-          #define JD9366TP_REG_TCB_PRAM_CTRL	0x40008408
-          #define JD9366TP_MEM_ADDR_ERAM		0x20010000
+          #define JD9366TP_CHIP_ID		0x9386
+          #define JD9366TP_REG_WDT_CONFIG		0x40000032
+          #define JD9366TP_REG_RTC_CONFIG		0x40000042
+          #define JD9366TP_REG_TCB_TX_CLK_SET	0x400000AE
+          #define JD9366TP_REG_TCB_PRAM_CTRL	0x400000AF
+
+          #define JD9366TP_REG_DMA_FLASH_ADDR0	0x40000200
+          #define JD9366TP_REG_DMA_BYTE_MODE	0x4000020E
+          #define JD9366TP_REG_DMA_BUSY		0x4000021D
+
+          #define JD9366TP_REG_RGU_0		0x40008004
+          #define JD9366TP_REG_PRAM_PROG		0x40008014
+          #define JD9366TP_REG_CPU_CLK_STOP	0x40008016
+          #define JD9366TP_REG_CHIP_ID2		0x40008074
+          #define JD9366TP_REG_POR_INIT		0x40008081
+          #define JD9366TP_REG_AFE_SCAN_CTRL	0x40008117
+
+          #define JD9366TP_MEM_ADDR_ERAM		0x20021000
 
           struct jd9366tp_ts {
           	struct spi_device *spi;
@@ -134,7 +137,7 @@ jobs:
           	struct spi_message m;
           	int ret;
 
-          	if (cmd_len + data_len > 2048)
+          	if (cmd_len + data_len > 2100)
           		return -EINVAL;
 
           	mutex_lock(&ts->lock);
@@ -159,7 +162,7 @@ jobs:
           	struct spi_message m;
           	int ret;
 
-          	if (cmd_len + data_len > 2048)
+          	if (cmd_len + data_len > 2100)
           		return -EINVAL;
 
           	mutex_lock(&ts->lock);
@@ -202,7 +205,6 @@ jobs:
           		ts->backdoor = false;
           	return ret;
           }
-
           static int jd_write_reg_single(struct jd9366tp_ts *ts, u32 addr, u8 val)
           {
           	u8 cmd[7];
@@ -255,7 +257,7 @@ jobs:
           {
           	u8 cmd[7];
 
-          	if (ts->backdoor || (addr >= JD9366TP_MEM_ADDR_ERAM && addr < JD9366TP_MEM_ADDR_ERAM + 0x10000)) {
+          	if (ts->backdoor || (addr >= JD9366TP_MEM_ADDR_ERAM && addr < JD9366TP_MEM_ADDR_ERAM + 0x1000)) {
           		cmd[0] = 0xF3;
           		cmd[1] = (addr >> 24) & 0xFF;
           		cmd[2] = (addr >> 16) & 0xFF;
@@ -280,21 +282,22 @@ jobs:
           	u8 rbuf[8];
           	int i, ret;
 
-          	for (i = 0; i < 30; i++) {
+          	for (i = 0; i < 40; i++) {
           		msleep(5);
           		ret = jd_read_reg_multi(ts, JD9366TP_MEM_ADDR_ERAM, rbuf, 2);
           		if (!ret && ((rbuf[1] << 8) | rbuf[0]) == 0xA55A)
           			break;
           	}
-          	if (i == 30) {
-          		dev_warn(&ts->spi->dev, "section info ready timeout, using default ERAM offset\n");
+          	if (i == 40) {
+          		dev_warn(&ts->spi->dev, "section info ready timeout (got 0x%04x)\n",
+          			 (rbuf[1] << 8) | rbuf[0]);
           		ts->coord_addr = JD9366TP_MEM_ADDR_ERAM + 0x200;
           		ts->coord_len = 56;
           		ts->fw_ready = true;
           		return 0;
           	}
 
-          	ret = jd_read_reg_multi(ts, JD9366TP_MEM_ADDR_ERAM + 104, rbuf, 8);
+          	ret = jd_read_reg_multi(ts, JD9366TP_MEM_ADDR_ERAM + 216, rbuf, 8);
           	if (ret)
           		return ret;
 
@@ -302,6 +305,10 @@ jobs:
           	ts->coord_len = rbuf[4] | (rbuf[5] << 8) | (rbuf[6] << 16) | (rbuf[7] << 24);
           	if (ts->coord_len == 0 || ts->coord_len > JD_TOUCH_DATA_SIZE)
           		ts->coord_len = 56;
+
+          	ts->fw_ready = true;
+          	dev_info(&ts->spi->dev, "section ready (0xA55A): coord_addr=0x%08x len=%u\n",
+          		 ts->coord_addr, ts->coord_len);
           	return 0;
           }
 
@@ -335,7 +342,7 @@ jobs:
           	dma_buf[9] = (addr >> 8) & 0xFF;
           	dma_buf[10] = (addr >> 16) & 0xFF;
           	dma_buf[11] = (addr >> 24) & 0xFF;
-          	dma_buf[12] = 0x00;
+          	dma_buf[12] = 0x03;
 
           	ret = jd_write_reg_multi(ts, JD9366TP_REG_DMA_FLASH_ADDR0, dma_buf, sizeof(dma_buf));
           	if (ret)
@@ -355,7 +362,7 @@ jobs:
           	const struct firmware *fw = NULL;
           	const char *fw_names[] = {
           		"qcom/sm6375/samsung/gta9pwifi/jadard_jd9366tp.bin",
-          		"qcom/sm6375/samsung/gta9pwifi/jadard_firmware.bin",
+          		"qcom/sm6375/samsung/gta9pwifi/Jadard_firmware.bin",
           		"jadard_jd9366tp.bin",
           	};
           	int i, ret;
@@ -370,7 +377,7 @@ jobs:
           	}
 
           	if (!fw) {
-          		dev_warn(&ts->spi->dev, "no external firmware .bin found, trying existing IC RAM/Flash\n");
+          		dev_warn(&ts->spi->dev, "no external firmware .bin found\n");
           		jd_exit_backdoor(ts);
           		return jd_read_section_info(ts);
           	}
@@ -378,18 +385,19 @@ jobs:
           	jd_enter_backdoor(ts);
           	jd_write_reg_single(ts, JD9366TP_REG_RTC_CONFIG, 0x00);
           	jd_write_reg_single(ts, JD9366TP_REG_AFE_SCAN_CTRL, 0x00);
-          	jd_write_reg_single(ts, JD9366TP_REG_DMA_BYTE_MODE, 0x01);
+          	jd_write_reg_single(ts, JD9366TP_REG_DMA_BYTE_MODE, 0x00);
           	jd_write_reg_single(ts, JD9366TP_MEM_ADDR_ERAM, 0x00);
-          	jd_write_reg_single(ts, JD9366TP_REG_WDT_CONFIG, 0x00);
-          	jd_write_reg_single(ts, JD9366TP_REG_CPU_CLK_STOP, 0x02);
-          	jd_write_reg_single(ts, JD9366TP_REG_PRAM_PROG, 0x01);
-          	jd_write_reg_single(ts, JD9366TP_REG_TCB_CLK_SET, 0x00);
-          	jd_write_reg_single(ts, JD9366TP_REG_TCB_PRAM_CTRL, 0x01);
+          	jd_write_reg_single(ts, JD9366TP_REG_WDT_CONFIG, 0x02);
+          	jd_write_reg_single(ts, JD9366TP_REG_CPU_CLK_STOP, 0x5A);
+          	jd_write_reg_single(ts, JD9366TP_REG_PRAM_PROG, 0x00);
+          	jd_write_reg_single(ts, JD9366TP_REG_TCB_TX_CLK_SET, 0x00);
+          	jd_write_reg_single(ts, JD9366TP_REG_TCB_PRAM_CTRL, 0x5A);
 
-          	if (fw->size > 16 && fw->data[4] != 0xFF) {
-          		move_num = (fw->data[4] - 2) / 12;
+          	if (fw->size > 16 && fw->data[3] != 0xFF) {
+          		move_num = (fw->data[3] - 2) / 12;
+          		dev_info(&ts->spi->dev, "Jadard move_num = %u\n", move_num);
           		for (i = 0; i < move_num; i++) {
-          			int off = 6 + i * 12;
+          			int off = 5 + i * 12;
           			u32 fl_st = (fw->data[off + 1] << 16) | (fw->data[off + 2] << 8) | fw->data[off + 3];
           			u32 fl_len = ((fw->data[off + 4] << 8) | fw->data[off + 5]) + 1;
           			u32 mem_st = (fw->data[off + 6] << 24) | (fw->data[off + 7] << 16) |
@@ -408,11 +416,12 @@ jobs:
 
           	release_firmware(fw);
 
+          	jd_write_reg_single(ts, JD9366TP_REG_POR_INIT, 0x00);
           	jd_write_reg_single(ts, JD9366TP_REG_RGU_0, 0xA5);
           	ts->backdoor = false;
           	msleep(5);
-          	jd_write_reg_single(ts, JD9366TP_REG_PRAM_PROG, 0x00);
-          	jd_write_reg_single(ts, JD9366TP_REG_CPU_CLK_STOP, 0x01);
+          	jd_write_reg_single(ts, JD9366TP_REG_PRAM_PROG, 0xF1);
+          	jd_write_reg_single(ts, JD9366TP_REG_CPU_CLK_STOP, 0xA5);
           	msleep(20);
 
           	return jd_read_section_info(ts);
@@ -469,8 +478,8 @@ jobs:
           	if (!ts)
           		return -ENOMEM;
 
-          	ts->tx_buf = devm_kzalloc(&spi->dev, 2048, GFP_KERNEL);
-          	ts->rx_buf = devm_kzalloc(&spi->dev, 2048, GFP_KERNEL);
+          	ts->tx_buf = devm_kzalloc(&spi->dev, 2100, GFP_KERNEL);
+          	ts->rx_buf = devm_kzalloc(&spi->dev, 2100, GFP_KERNEL);
           	if (!ts->tx_buf || !ts->rx_buf)
           		return -ENOMEM;
 
@@ -479,14 +488,13 @@ jobs:
           	ts->y_max = 1920;
           	mutex_init(&ts->lock);
           	spi_set_drvdata(spi, ts);
-
           	spi->bits_per_word = 8;
           	spi->mode = SPI_MODE_0;
           	ret = spi_setup(spi);
           	if (ret)
           		return ret;
 
-          	ts->reset_gpio = devm_gpiod_get_optional(&spi->dev, "reset", GPIOD_OUT_HIGH);
+          	ts->reset_gpio = devm_gpiod_get_optional(&spi->dev, "reset", GPIOD_OUT_LOW);
           	if (IS_ERR(ts->reset_gpio))
           		return PTR_ERR(ts->reset_gpio);
 
@@ -496,13 +504,14 @@ jobs:
           		gpiod_set_value_cansleep(ts->reset_gpio, 1);
           		msleep(5);
           		gpiod_set_value_cansleep(ts->reset_gpio, 0);
-          		msleep(20);
+          		msleep(15);
           	}
 
           	jd_enter_backdoor(ts);
-          	ret = jd_read_reg_multi(ts, JD9366TP_REG_CHIP_ID, id_buf, 2);
+          	ret = jd_read_reg_multi(ts, JD9366TP_REG_CHIP_ID2, id_buf, 2);
           	chip_id = (id_buf[1] << 8) | id_buf[0];
-          	dev_info(&spi->dev, "Jadard probe: read ID = 0x%04x (ret=%d)\n", chip_id, ret);
+          	dev_info(&spi->dev, "Jadard probe: read ID = 0x%04x (expected 0x%04x, ret=%d)\n",
+          		 chip_id, JD9366TP_CHIP_ID, ret);
 
           	ret = jd_load_firmware(ts);
           	if (ret) {
@@ -583,6 +592,7 @@ jobs:
 
           cp dts/sm6375-samsung-gta9pwifi.dts "$KSRC/arch/arm64/boot/dts/qcom/"
           cp dts/sm6375-samsung-gta9pwifi-jd9366tp.dts "$KSRC/arch/arm64/boot/dts/qcom/"
+
           make -C "$KSRC" O="$KBUILD" ARCH=arm64 LLVM=1 defconfig
           "$KSRC/scripts/kconfig/merge_config.sh" -m -O "$KBUILD" "$KBUILD/.config" kernel/config/gta9pwifi.config
           make -C "$KSRC" O="$KBUILD" ARCH=arm64 LLVM=1 olddefconfig
