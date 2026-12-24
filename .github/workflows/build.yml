@@ -62,9 +62,9 @@ jobs:
           };
 
           &tlmm {
-          	qupv3_se0_spi_active: qupv3-se0-spi-active-state {
+            	qupv3_se0_spi_active: qupv3-se0-spi-active-state {
           		pins = "gpio0", "gpio1", "gpio2", "gpio3";
-          		function = "qup0";
+          		function = "qup00";
           		drive-strength = <6>;
           		bias-disable;
           	};
