@@ -50,11 +50,9 @@ jobs:
 
           all:
           	$(MAKE) -C $(KDIR) M=$(PWD) modules
-
           clean:
           	$(MAKE) -C $(KDIR) M=$(PWD) clean
           EOF
-
           cat << 'EOF' > dts/sm6375-samsung-gta9pwifi-jd9366tp.dts
           // SPDX-License-Identifier: GPL-2.0-only
           #include "sm6375-samsung-gta9pwifi.dts"
@@ -63,14 +61,46 @@ jobs:
           	model = "Samsung Galaxy Tab A9+ Wi-Fi (SM-X210 Jadard JD9366TP)";
           };
 
+          &tlmm {
+          	qupv3_se0_spi_active: qupv3-se0-spi-active-state {
+          		pins = "gpio0", "gpio1", "gpio2", "gpio3";
+          		function = "qup0";
+          		drive-strength = <6>;
+          		bias-disable;
+          	};
+
+          	jadard_ts_active: jadard-ts-active-state {
+          		rst-pins {
+          			pins = "gpio21";
+          			function = "gpio";
+          			drive-strength = <8>;
+          			bias-pull-up;
+          			output-high;
+          		};
+
+          		int-pins {
+          			pins = "gpio22";
+          			function = "gpio";
+          			drive-strength = <2>;
+          			bias-pull-up;
+          			input-enable;
+          		};
+          	};
+          };
+
           &spi0 {
           	status = "okay";
+          	pinctrl-names = "default";
+          	pinctrl-0 = <&qupv3_se0_spi_active>;
           	/delete-node/ touchscreen@0;
 
           	touchscreen@0 {
           		compatible = "jadard,jd9366tp";
           		reg = <0>;
+          		spi-cpha;
           		spi-max-frequency = <10000000>;
+          		pinctrl-names = "default";
+          		pinctrl-0 = <&jadard_ts_active>;
           		interrupt-parent = <&tlmm>;
           		interrupts = <22 IRQ_TYPE_EDGE_FALLING>;
           		reset-gpios = <&tlmm 21 GPIO_ACTIVE_LOW>;
