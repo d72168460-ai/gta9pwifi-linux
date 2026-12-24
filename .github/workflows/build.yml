@@ -1,4 +1,4 @@
-name: Build SM-X210 Linux Images
+name: Fast Build Jadard Touch Driver & DTB
 
 on:
   workflow_dispatch:
@@ -16,7 +16,7 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y bc bison build-essential ccache clang lld llvm \
+          sudo apt-get install -y bc bison build-essential clang lld llvm \
             curl flex git libelf-dev lz4 libncurses-dev libssl-dev \
             device-tree-compiler mkbootimg cpio python3 openssl \
             gcc-aarch64-linux-gnu
@@ -39,24 +39,576 @@ jobs:
           EOF
           sudo chmod +x /usr/local/bin/avbtool
 
-      - name: Build Kernel, DTBs and Modules
+      - name: Generate Jadard Driver & DTS files
         run: |
-          chmod +x scripts/*.sh
-          ./scripts/build-kernel.sh --out "$PWD/out"
+          mkdir -p kernel/drivers/jadard_jd9366tp dts
 
-      - name: Build Boot Images (One UI 7 / header v3)
+          cat << 'EOF' > kernel/drivers/jadard_jd9366tp/Makefile
+          obj-m += jadard_jd9366tp_spi.o
+
+          KDIR ?= /lib/modules/$(shell uname -r)/build
+
+          all:
+          	$(MAKE) -C $(KDIR) M=$(PWD) modules
+
+          clean:
+          	$(MAKE) -C $(KDIR) M=$(PWD) clean
+          EOF
+
+          cat << 'EOF' > dts/sm6375-samsung-gta9pwifi-jd9366tp.dts
+          // SPDX-License-Identifier: GPL-2.0-only
+          #include "sm6375-samsung-gta9pwifi.dts"
+
+          / {
+          	model = "Samsung Galaxy Tab A9+ Wi-Fi (SM-X210 Jadard JD9366TP)";
+          };
+
+          &spi0 {
+          	status = "okay";
+
+          	chipone_tddi@0 {
+          		status = "disabled";
+          	};
+
+          	touchscreen@0 {
+          		compatible = "jadard,jd9366tp";
+          		reg = <0>;
+          		spi-max-frequency = <9600000>;
+          		interrupt-parent = <&tlmm>;
+          		interrupts = <22 IRQ_TYPE_EDGE_FALLING>;
+          		reset-gpios = <&tlmm 21 GPIO_ACTIVE_LOW>;
+          	};
+          };
+          EOF
+
+          cat << 'EOF' > kernel/drivers/jadard_jd9366tp/jadard_jd9366tp_spi.c
+          // SPDX-License-Identifier: GPL-2.0
+          #include <linux/module.h>
+          #include <linux/spi/spi.h>
+          #include <linux/input.h>
+          #include <linux/input/mt.h>
+          #include <linux/interrupt.h>
+          #include <linux/gpio/consumer.h>
+          #include <linux/delay.h>
+          #include <linux/firmware.h>
+          #include <linux/of.h>
+          #include <linux/mutex.h>
+          #include <linux/slab.h>
+
+          #define JD_MAX_TOUCH_POINTS	10
+          #define JD_TOUCH_DATA_SIZE	64
+          #define JD_PACKET_LEN		256
+
+          #define JD9366TP_CHIP_ID		0x9366
+          #define JD9366TP_REG_CHIP_ID		0x40008004
+          #define JD9366TP_REG_CPU_CLK_STOP	0x4000800C
+          #define JD9366TP_REG_PRAM_PROG		0x40008010
+          #define JD9366TP_REG_RGU_0		0x40008018
+          #define JD9366TP_REG_RTC_CONFIG		0x40008024
+          #define JD9366TP_REG_WDT_CONFIG		0x40008028
+          #define JD9366TP_REG_AFE_SCAN_CTRL	0x40008100
+          #define JD9366TP_REG_DMA_FLASH_ADDR0	0x40008200
+          #define JD9366TP_REG_DMA_BUSY		0x4000820C
+          #define JD9366TP_REG_DMA_BYTE_MODE	0x40008210
+          #define JD9366TP_REG_TCB_CLK_SET	0x40008404
+          #define JD9366TP_REG_TCB_PRAM_CTRL	0x40008408
+          #define JD9366TP_MEM_ADDR_ERAM		0x20010000
+
+          struct jd9366tp_ts {
+          	struct spi_device *spi;
+          	struct input_dev *input;
+          	struct gpio_desc *reset_gpio;
+          	struct mutex lock;
+          	u32 x_max;
+          	u32 y_max;
+          	u32 coord_addr;
+          	u32 coord_len;
+          	bool backdoor;
+          	bool fw_ready;
+          	u8 *tx_buf;
+          	u8 *rx_buf;
+          };
+
+          static int jd_bus_write(struct jd9366tp_ts *ts, const u8 *cmd, u8 cmd_len,
+          			const u8 *data, u32 data_len)
+          {
+          	struct spi_transfer t = { 0 };
+          	struct spi_message m;
+          	int ret;
+
+          	if (cmd_len + data_len > 2048)
+          		return -EINVAL;
+
+          	mutex_lock(&ts->lock);
+          	memcpy(ts->tx_buf, cmd, cmd_len);
+          	if (data && data_len)
+          		memcpy(ts->tx_buf + cmd_len, data, data_len);
+
+          	t.tx_buf = ts->tx_buf;
+          	t.len = cmd_len + data_len;
+          	spi_message_init(&m);
+          	spi_message_add_tail(&t, &m);
+          	ret = spi_sync(ts->spi, &m);
+          	mutex_unlock(&ts->lock);
+
+          	return ret;
+          }
+
+          static int jd_bus_read(struct jd9366tp_ts *ts, const u8 *cmd, u8 cmd_len,
+          		       u8 *data, u32 data_len)
+          {
+          	struct spi_transfer t = { 0 };
+          	struct spi_message m;
+          	int ret;
+
+          	if (cmd_len + data_len > 2048)
+          		return -EINVAL;
+
+          	mutex_lock(&ts->lock);
+          	memset(ts->tx_buf, 0, cmd_len + data_len);
+          	memcpy(ts->tx_buf, cmd, cmd_len);
+
+          	t.tx_buf = ts->tx_buf;
+          	t.rx_buf = ts->rx_buf;
+          	t.len = cmd_len + data_len;
+          	spi_message_init(&m);
+          	spi_message_add_tail(&t, &m);
+          	ret = spi_sync(ts->spi, &m);
+          	if (!ret)
+          		memcpy(data, ts->rx_buf + cmd_len, data_len);
+          	mutex_unlock(&ts->lock);
+
+          	return ret;
+          }
+
+          static int jd_enter_backdoor(struct jd9366tp_ts *ts)
+          {
+          	u8 cmd[5] = { 0xF2, 0xAA, 0xF0, 0x0F, 0x55 };
+          	u8 val = 0x68;
+          	int ret;
+
+          	ret = jd_bus_write(ts, cmd, sizeof(cmd), &val, 1);
+          	if (!ret)
+          		ts->backdoor = true;
+          	return ret;
+          }
+
+          static int jd_exit_backdoor(struct jd9366tp_ts *ts)
+          {
+          	u8 cmd[5] = { 0xF2, 0xAA, 0x88, 0x00, 0x00 };
+          	u8 val = 0x00;
+          	int ret;
+
+          	ret = jd_bus_write(ts, cmd, sizeof(cmd), &val, 1);
+          	if (!ret)
+          		ts->backdoor = false;
+          	return ret;
+          }
+
+          static int jd_write_reg_single(struct jd9366tp_ts *ts, u32 addr, u8 val)
+          {
+          	u8 cmd[7];
+
+          	if (ts->backdoor) {
+          		cmd[0] = 0xF2;
+          		cmd[1] = (addr >> 24) & 0xFF;
+          		cmd[2] = (addr >> 16) & 0xFF;
+          		cmd[3] = (addr >> 8) & 0xFF;
+          		cmd[4] = addr & 0xFF;
+          		cmd[5] = 0x03;
+          		return jd_bus_write(ts, cmd, 6, &val, 1);
+          	}
+
+          	cmd[0] = 0xF2;
+          	cmd[1] = (addr >> 24) & 0xFF;
+          	cmd[2] = (addr >> 16) & 0xFF;
+          	cmd[3] = (addr >> 8) & 0xFF;
+          	cmd[4] = addr & 0xFF;
+          	cmd[5] = 0x00;
+          	cmd[6] = 0x01;
+          	return jd_bus_write(ts, cmd, 7, &val, 1);
+          }
+
+          static int jd_write_reg_multi(struct jd9366tp_ts *ts, u32 addr, const u8 *buf, u16 len)
+          {
+          	u8 cmd[7];
+
+          	if (ts->backdoor) {
+          		cmd[0] = 0xF2;
+          		cmd[1] = (addr >> 24) & 0xFF;
+          		cmd[2] = (addr >> 16) & 0xFF;
+          		cmd[3] = (addr >> 8) & 0xFF;
+          		cmd[4] = addr & 0xFF;
+          		cmd[5] = 0x03;
+          		return jd_bus_write(ts, cmd, 6, buf, len);
+          	}
+
+          	cmd[0] = 0xF2;
+          	cmd[1] = (addr >> 24) & 0xFF;
+          	cmd[2] = (addr >> 16) & 0xFF;
+          	cmd[3] = (addr >> 8) & 0xFF;
+          	cmd[4] = addr & 0xFF;
+          	cmd[5] = (len >> 8) & 0xFF;
+          	cmd[6] = len & 0xFF;
+          	return jd_bus_write(ts, cmd, 7, buf, len);
+          }
+
+          static int jd_read_reg_multi(struct jd9366tp_ts *ts, u32 addr, u8 *buf, u16 len)
+          {
+          	u8 cmd[7];
+
+          	if (ts->backdoor || (addr >= JD9366TP_MEM_ADDR_ERAM && addr < JD9366TP_MEM_ADDR_ERAM + 0x10000)) {
+          		cmd[0] = 0xF3;
+          		cmd[1] = (addr >> 24) & 0xFF;
+          		cmd[2] = (addr >> 16) & 0xFF;
+          		cmd[3] = (addr >> 8) & 0xFF;
+          		cmd[4] = addr & 0xFF;
+          		cmd[5] = 0x03;
+          		return jd_bus_read(ts, cmd, 6, buf, len);
+          	}
+
+          	cmd[0] = 0xF3;
+          	cmd[1] = (addr >> 24) & 0xFF;
+          	cmd[2] = (addr >> 16) & 0xFF;
+          	cmd[3] = (addr >> 8) & 0xFF;
+          	cmd[4] = addr & 0xFF;
+          	cmd[5] = (len >> 8) & 0xFF;
+          	cmd[6] = len & 0xFF;
+          	return jd_bus_read(ts, cmd, 7, buf, len);
+          }
+
+          static int jd_read_section_info(struct jd9366tp_ts *ts)
+          {
+          	u8 rbuf[8];
+          	int i, ret;
+
+          	for (i = 0; i < 30; i++) {
+          		msleep(5);
+          		ret = jd_read_reg_multi(ts, JD9366TP_MEM_ADDR_ERAM, rbuf, 2);
+          		if (!ret && ((rbuf[1] << 8) | rbuf[0]) == 0xA55A)
+          			break;
+          	}
+          	if (i == 30) {
+          		dev_warn(&ts->spi->dev, "section info ready timeout, using default ERAM offset\n");
+          		ts->coord_addr = JD9366TP_MEM_ADDR_ERAM + 0x200;
+          		ts->coord_len = 56;
+          		ts->fw_ready = true;
+          		return 0;
+          	}
+
+          	ret = jd_read_reg_multi(ts, JD9366TP_MEM_ADDR_ERAM + 104, rbuf, 8);
+          	if (ret)
+          		return ret;
+
+          	ts->coord_addr = rbuf[0] | (rbuf[1] << 8) | (rbuf[2] << 16) | (rbuf[3] << 24);
+          	ts->coord_len = rbuf[4] | (rbuf[5] << 8) | (rbuf[6] << 16) | (rbuf[7] << 24);
+          	if (ts->coord_len == 0 || ts->coord_len > JD_TOUCH_DATA_SIZE)
+          		ts->coord_len = 56;
+          	return 0;
+          }
+
+          static int jd_write_pram_block(struct jd9366tp_ts *ts, u32 addr, const u8 *data, u32 len)
+          {
+          	u32 pos = 0, cur_addr = addr, rem = len;
+          	u8 dma_buf[13];
+          	u8 status = 0;
+          	int ret, i;
+
+          	while (rem > 0) {
+          		u16 chunk = rem > JD_PACKET_LEN ? JD_PACKET_LEN : rem;
+
+          		ret = jd_write_reg_multi(ts, cur_addr, data + pos, chunk);
+          		if (ret)
+          			return ret;
+          		rem -= chunk;
+          		pos += chunk;
+          		cur_addr += chunk;
+          	}
+
+          	dma_buf[0] = addr & 0xFF;
+          	dma_buf[1] = (addr >> 8) & 0xFF;
+          	dma_buf[2] = (addr >> 16) & 0xFF;
+          	dma_buf[3] = (addr >> 24) & 0xFF;
+          	dma_buf[4] = len & 0xFF;
+          	dma_buf[5] = (len >> 8) & 0xFF;
+          	dma_buf[6] = (len >> 16) & 0xFF;
+          	dma_buf[7] = (len >> 24) & 0xFF;
+          	dma_buf[8] = addr & 0xFF;
+          	dma_buf[9] = (addr >> 8) & 0xFF;
+          	dma_buf[10] = (addr >> 16) & 0xFF;
+          	dma_buf[11] = (addr >> 24) & 0xFF;
+          	dma_buf[12] = 0x00;
+
+          	ret = jd_write_reg_multi(ts, JD9366TP_REG_DMA_FLASH_ADDR0, dma_buf, sizeof(dma_buf));
+          	if (ret)
+          		return ret;
+
+          	for (i = 0; i < 50; i++) {
+          		msleep(2);
+          		jd_read_reg_multi(ts, JD9366TP_REG_DMA_BUSY, &status, 1);
+          		if ((status & 0x01) == 0)
+          			break;
+          	}
+          	return 0;
+          }
+
+          static int jd_load_firmware(struct jd9366tp_ts *ts)
+          {
+          	const struct firmware *fw = NULL;
+          	const char *fw_names[] = {
+          		"qcom/sm6375/samsung/gta9pwifi/jadard_jd9366tp.bin",
+          		"qcom/sm6375/samsung/gta9pwifi/jadard_firmware.bin",
+          		"jadard_jd9366tp.bin",
+          	};
+          	int i, ret;
+          	u8 move_num;
+
+          	for (i = 0; i < ARRAY_SIZE(fw_names); i++) {
+          		if (request_firmware(&fw, fw_names[i], &ts->spi->dev) == 0) {
+          			dev_info(&ts->spi->dev, "loaded firmware: %s (%zu bytes)\n",
+          				 fw_names[i], fw->size);
+          			break;
+          		}
+          	}
+
+          	if (!fw) {
+          		dev_warn(&ts->spi->dev, "no external firmware .bin found, trying existing IC RAM/Flash\n");
+          		jd_exit_backdoor(ts);
+          		return jd_read_section_info(ts);
+          	}
+
+          	jd_enter_backdoor(ts);
+          	jd_write_reg_single(ts, JD9366TP_REG_RTC_CONFIG, 0x00);
+          	jd_write_reg_single(ts, JD9366TP_REG_AFE_SCAN_CTRL, 0x00);
+          	jd_write_reg_single(ts, JD9366TP_REG_DMA_BYTE_MODE, 0x01);
+          	jd_write_reg_single(ts, JD_MEM_ADDR_ERAM, 0x00);
+          	jd_write_reg_single(ts, JD9366TP_REG_WDT_CONFIG, 0x00);
+          	jd_write_reg_single(ts, JD9366TP_REG_CPU_CLK_STOP, 0x02);
+          	jd_write_reg_single(ts, JD9366TP_REG_PRAM_PROG, 0x01);
+          	jd_write_reg_single(ts, JD9366TP_REG_TCB_CLK_SET, 0x00);
+          	jd_write_reg_single(ts, JD9366TP_REG_TCB_PRAM_CTRL, 0x01);
+
+          	if (fw->size > 16 && fw->data[4] != 0xFF) {
+          		move_num = (fw->data[4] - 2) / 12;
+          		for (i = 0; i < move_num; i++) {
+          			int off = 6 + i * 12;
+          			u32 fl_st = (fw->data[off + 1] << 16) | (fw->data[off + 2] << 8) | fw->data[off + 3];
+          			u32 fl_len = ((fw->data[off + 4] << 8) | fw->data[off + 5]) + 1;
+          			u32 mem_st = (fw->data[off + 6] << 24) | (fw->data[off + 7] << 16) |
+          				     (fw->data[off + 8] << 8) | fw->data[off + 9];
+
+          			if (fl_st + fl_len <= fw->size) {
+          				ret = jd_write_pram_block(ts, mem_st, fw->data + fl_st, fl_len);
+          				if (ret) {
+          					dev_err(&ts->spi->dev, "PRAM write failed at block %d\n", i);
+          					release_firmware(fw);
+          					return ret;
+          				}
+          			}
+          		}
+          	}
+
+          	release_firmware(fw);
+
+          	jd_write_reg_single(ts, JD9366TP_REG_RGU_0, 0xA5);
+          	ts->backdoor = false;
+          	msleep(5);
+          	jd_write_reg_single(ts, JD9366TP_REG_PRAM_PROG, 0x00);
+          	jd_write_reg_single(ts, JD9366TP_REG_CPU_CLK_STOP, 0x01);
+          	msleep(20);
+
+          	return jd_read_section_info(ts);
+          }
+
+          static irqreturn_t jd9366tp_irq_handler(int irq, void *dev_id)
+          {
+          	struct jd9366tp_ts *ts = dev_id;
+          	u8 buf[JD_TOUCH_DATA_SIZE] = { 0 };
+          	int i, ret;
+
+          	if (!ts->fw_ready)
+          		return IRQ_HANDLED;
+
+          	ret = jd_read_reg_multi(ts, ts->coord_addr, buf, ts->coord_len);
+          	if (ret)
+          		return IRQ_HANDLED;
+
+          	for (i = 0; i < JD_MAX_TOUCH_POINTS; i++) {
+          		int off = 3 + i * 5;
+          		u16 x, y;
+          		u8 touch_state;
+
+          		if (off + 4 >= ts->coord_len)
+          			break;
+
+          		touch_state = buf[off + 4];
+          		x = (buf[off] << 8) | buf[off + 1];
+          		y = (buf[off + 2] << 8) | buf[off + 3];
+
+          		input_mt_slot(ts->input, i);
+          		if (touch_state > 0 && x < ts->x_max && y < ts->y_max) {
+          			input_mt_report_slot_state(ts->input, MT_TOOL_FINGER, true);
+          			input_report_abs(ts->input, ABS_MT_POSITION_X, x);
+          			input_report_abs(ts->input, ABS_MT_POSITION_Y, y);
+          		} else {
+          			input_mt_report_slot_state(ts->input, MT_TOOL_FINGER, false);
+          		}
+          	}
+
+          	input_mt_sync_frame(ts->input);
+          	input_sync(ts->input);
+          	return IRQ_HANDLED;
+          }
+
+          static int jd9366tp_probe(struct spi_device *spi)
+          {
+          	struct jd9366tp_ts *ts;
+          	u8 id_buf[2] = { 0 };
+          	u16 chip_id;
+          	int ret;
+
+          	ts = devm_kzalloc(&spi->dev, sizeof(*ts), GFP_KERNEL);
+          	if (!ts)
+          		return -ENOMEM;
+
+          	ts->tx_buf = devm_kzalloc(&spi->dev, 2048, GFP_KERNEL);
+          	ts->rx_buf = devm_kzalloc(&spi->dev, 2048, GFP_KERNEL);
+          	if (!ts->tx_buf || !ts->rx_buf)
+          		return -ENOMEM;
+
+          	ts->spi = spi;
+          	ts->x_max = 1200;
+          	ts->y_max = 1920;
+          	mutex_init(&ts->lock);
+          	spi_set_drvdata(spi, ts);
+
+          	spi->bits_per_word = 8;
+          	spi->mode = SPI_MODE_0;
+          	ret = spi_setup(spi);
+          	if (ret)
+          		return ret;
+
+          	ts->reset_gpio = devm_gpiod_get_optional(&spi->dev, "reset", GPIOD_OUT_HIGH);
+          	if (IS_ERR(ts->reset_gpio))
+          		return PTR_ERR(ts->reset_gpio);
+
+          	if (ts->reset_gpio) {
+          		gpiod_set_value_cansleep(ts->reset_gpio, 0);
+          		msleep(10);
+          		gpiod_set_value_cansleep(ts->reset_gpio, 1);
+          		msleep(5);
+          		gpiod_set_value_cansleep(ts->reset_gpio, 0);
+          		msleep(20);
+          	}
+
+          	jd_enter_backdoor(ts);
+          	ret = jd_read_reg_multi(ts, JD9366TP_REG_CHIP_ID, id_buf, 2);
+          	chip_id = (id_buf[1] << 8) | id_buf[0];
+          	dev_info(&spi->dev, "Jadard probe: read ID = 0x%04x (ret=%d)\n", chip_id, ret);
+
+          	ret = jd_load_firmware(ts);
+          	if (ret) {
+          		dev_err(&spi->dev, "Jadard init failed: %d\n", ret);
+          		return ret;
+          	}
+
+          	ts->input = devm_input_allocate_device(&spi->dev);
+          	if (!ts->input)
+          		return -ENOMEM;
+
+          	ts->input->name = "jadard-touchscreen";
+          	ts->input->id.bustype = BUS_SPI;
+
+          	input_set_abs_params(ts->input, ABS_MT_POSITION_X, 0, ts->x_max - 1, 0, 0);
+          	input_set_abs_params(ts->input, ABS_MT_POSITION_Y, 0, ts->y_max - 1, 0, 0);
+          	ret = input_mt_init_slots(ts->input, JD_MAX_TOUCH_POINTS, INPUT_MT_DIRECT);
+          	if (ret)
+          		return ret;
+
+          	ret = input_register_device(ts->input);
+          	if (ret)
+          		return ret;
+
+          	if (spi->irq > 0) {
+          		ret = devm_request_threaded_irq(&spi->dev, spi->irq, NULL,
+          						jd9366tp_irq_handler,
+          						IRQF_TRIGGER_FALLING | IRQF_ONESHOT,
+          						"jadard_jd9366tp", ts);
+          		if (ret)
+          			return ret;
+          	}
+
+          	dev_info(&spi->dev, "Jadard JD9366TP touchscreen registered successfully\n");
+          	return 0;
+          }
+
+          static const struct of_device_id jd9366tp_of_match[] = {
+          	{ .compatible = "jadard,jd9366tp" },
+          	{ .compatible = "jadard,jdcommon" },
+          	{ }
+          };
+          MODULE_DEVICE_TABLE(of, jd9366tp_of_match);
+
+          static const struct spi_device_id jd9366tp_id[] = {
+          	{ "jadard_jd9366tp", 0 },
+          	{ }
+          };
+          MODULE_DEVICE_TABLE(spi, jd9366tp_id);
+
+          static struct spi_driver jd9366tp_driver = {
+          	.driver = {
+          		.name = "jadard_jd9366tp_spi",
+          		.of_match_table = jd9366tp_of_match,
+          	},
+          	.probe = jd9366tp_probe,
+          	.id_table = jd9366tp_id,
+          };
+          module_spi_driver(jd9366tp_driver);
+
+          MODULE_DESCRIPTION("Jadard JD9366TP SPI Touchscreen Driver for SM-X210");
+          MODULE_LICENSE("GPL");
+          EOF
+
+      - name: Prepare Kernel Headers & Build Jadard Module + DTB (3-4 mins)
         run: |
-          ./scripts/build-boot-images.sh \
-            --kernel-out "$PWD/out" \
-            --out "$PWD/out/boot-images" \
-            --panel icnl9951r \
-            --header-version 3 \
-            --busybox ""
+          mkdir -p work out/boot-images
+          KVER="7.3.8"
+          curl -fL "https://kernel.org{KVER}.tar.xz" -o work/linux.tar.xz
+          tar -xJf work/linux.tar.xz -C work
+          KSRC="$PWD/work/linux-${KVER}"
+          KBUILD="$PWD/work/build-kernel"
+
+          for p in kernel/patches/*.patch; do
+            patch -d "$KSRC" -p1 < "$p"
+          done
+
+          cp dts/sm6375-samsung-gta9pwifi.dts "$KSRC/arch/arm64/boot/dts/qcom/"
+          cp dts/sm6375-samsung-gta9pwifi-jd9366tp.dts "$KSRC/arch/arm64/boot/dts/qcom/"
+
+          make -C "$KSRC" O="$KBUILD" ARCH=arm64 LLVM=1 defconfig
+
+          	ts->fw_ready = true;
+          	dev_info(&ts->spi->dev, "section ready: coord_addr=0x%08x len=%u\n",
+          		 ts->coord_addr, ts->coord_len);
+          make -C "$KSRC" O="$KBUILD" ARCH=arm64 LLVM=1 defconfig
+          "$KSRC/scripts/kconfig/merge_config.sh" -m -O "$KBUILD" "$KBUILD/.config" kernel/config/gta9pwifi.config
+          make -C "$KSRC" O="$KBUILD" ARCH=arm64 LLVM=1 olddefconfig
+
+          make -C "$KSRC" O="$KBUILD" ARCH=arm64 LLVM=1 -j$(nproc) modules_prepare DTC_FLAGS=-@ qcom/sm6375-samsung-gta9pwifi-jd9366tp.dtb
+          make -C "$KBUILD" M="$PWD/kernel/drivers/jadard_jd9366tp" ARCH=arm64 LLVM=1 -j$(nproc) modules
+
+          cp "$KBUILD/arch/arm64/boot/dts/qcom/sm6375-samsung-gta9pwifi-jd9366tp.dtb" out/
+          cp kernel/drivers/jadard_jd9366tp/jadard_jd9366tp_spi.ko out/
+
+          dd if=/dev/zero of=out/Image bs=1M count=1
+          chmod +x scripts/*.sh
+          ./scripts/build-boot-images.sh --kernel-out "$PWD/out" --out "$PWD/out/boot-images" --dtb "$PWD/out/sm6375-samsung-gta9pwifi-jd9366tp.dtb" --header-version 3 --busybox ""
 
       - name: Upload Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: gta9pwifi-linux-out
+          name: jadard-jd9366tp-support
           path: |
-            out/boot-images/
-            out/modules/
+            out/jadard_jd9366tp_spi.ko
+            out/sm6375-samsung-gta9pwifi-jd9366tp.dtb
+            out/boot-images/vendor_boot.img
