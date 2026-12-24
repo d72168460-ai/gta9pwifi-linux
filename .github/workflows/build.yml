@@ -1,27 +1,42 @@
-name: Build Tab A9+ Linux Odin TAR
+C:\ADB>adb shell "cat /tmp/deb/root/gta9pwifi-linux/kernel/drivers/chipone_tddi/Makefile && echo '--- ARCHIVE ---'" && tar -ztf C:\ADB\chipone-module.tar.gz | findstr /i "chip cts icnl touch focal batt fs1958"
+# SPDX-License-Identifier: GPL-2.0
+# Out-of-tree build for the ChipOne ICNL9922C TDDI touchscreen driver.
+KDIR ?= /lib/modules/$(shell uname -r)/build
+PWD  := $(shell pwd)
 
-on:
-  workflow_dispatch:
+all:
+        $(MAKE) -C $(KDIR) M=$(PWD) modules
+clean:
+        $(MAKE) -C $(KDIR) M=$(PWD) clean
+--- ARCHIVE ---
+./phy-rockchip-usbdp.ko
+./rockchip-dfi.ko
+./phy-rockchip-inno-hdmi.ko
+./cw2217_battery.ko
+./rockchip_thermal.ko
+./hid-multitouch.ko
+./pcie-rockchip-host.ko
+./snd-soc-rockchip-rt5645.ko
+./snd-soc-rockchip-i2s.ko
+./snd-soc-rockchip-spdif.ko
+./snd-soc-rockchip-sai.ko
+./phy-rockchip-pcie.ko
+./focaltech_ft8203_spi.ko
+./phy-rockchip-inno-dsidphy.ko
+./phy-rockchip-samsung-hdptx.ko
+./qcom_battmgr.ko
+./snd-soc-fs1958.ko
+./rockchip_saradc.ko
+./rockchip-cif.ko
+./snd-soc-rockchip-i2s-tdm.ko
+./rockchip-rga.ko
+./microchip.ko
+./clk-vbattb.ko
+./phy-rockchip-naneng-combphy.ko
+./sbs-battery.ko
+./max17042_battery.ko
+./spi-rockchip-sfc.ko
+./rockchipdrm.ko
+./panel_icnl9951r.ko
 
-jobs:
-  build:
-    runs-on: ubuntu-24.04
-    steps:
-      - name: Restore compiled kernel cache
-        uses: actions/cache/restore@v4
-        with:
-          path: out
-          key: gta9p-kernel-out-v2
-
-      - name: Pack out-of-tree touchscreen & hardware modules
-        run: |
-          mkdir -p /tmp/ts_mod
-          find "$GITHUB_WORKSPACE/out/modules" -name "*.ko" -exec cp {} /tmp/ts_mod/ \;
-          ls -lh /tmp/ts_mod/
-          tar -czf "$GITHUB_WORKSPACE/chipone-module.tar.gz" -C /tmp/ts_mod .
-
-      - name: Upload touchscreen module
-        uses: actions/upload-artifact@v4
-        with:
-          name: Tab-A9-Plus-Touch-Module
-          path: chipone-module.tar.gz
+C:\ADB>
